@@ -32,7 +32,7 @@ import {WordFonts} from './wordFonts.js';
 import {slowDown, spring, tween} from './motion.js';
 
 const CARD_W = 400, CARD_H = 500, CARD_R = 24, MARGIN = 8, SHADOW_M = 18;
-const HEADER_H = 66, FOOTER_H = 60, STATE_H = 56;   // card rows; the lyric area takes what its content needs, up to CARD_H
+const HEADER_H = 66, FOOTER_H = 60;   // card rows; the lyric area takes what its content needs, up to CARD_H
 const INTENT_MS = 70, GRACE_MS = 200;
 const CARD_ART = 44;
 const PILL_PAD = 12;
@@ -428,7 +428,7 @@ export class PillUI {
         const cw = Math.min(CARD_W, mon.width - 2 * MARGIN);
         const area = Main.layoutManager.getWorkAreaForMonitor(mon.index);
         const maxH = Math.min(CARD_H, area.height - 2 * MARGIN + (area.y - mon.y));
-        const ch = this._wantedHeight(maxH);
+        const ch = this._wantedHeight(cw, maxH);
         let cx = pillX + this.pillW - cw;
         cx = Math.max(mon.x + MARGIN, Math.min(cx, mon.x + mon.width - MARGIN - cw));
         // Below the panel if it's at the top, above if some extension moved it to the bottom.
@@ -447,16 +447,14 @@ export class PillUI {
         return Main.layoutManager.monitors[i >= 0 ? i : Main.layoutManager.primaryIndex];
     }
 
-    // As tall as the lyric area needs: full for a song's worth of lines, a short strip for a status message.
-    _wantedHeight(maxH) {
-        const content = this.lyricsView.contentHeight;
-        const area = content > 0 ? content : STATE_H;
-        return Math.min(maxH, HEADER_H + area + FOOTER_H);
+    // As tall as the lyrics need, and never less than square: with few words or none, the visuals are what there is to see.
+    _wantedHeight(cw, maxH) {
+        return Math.min(maxH, Math.max(cw, HEADER_H + this.lyricsView.contentHeight + FOOTER_H));
     }
 
     _layoutCard(cw, ch) {
         this.card.set_size(cw, ch);
-        this.lyricsView.setGeometry(cw - 12, Math.max(STATE_H, ch - HEADER_H - FOOTER_H));
+        this.lyricsView.setGeometry(cw - 12, Math.max(0, ch - HEADER_H - FOOTER_H));
     }
 
     // Lyrics or a status message arrived: fit the card to them. Eased if the card is open.
@@ -466,7 +464,7 @@ export class PillUI {
         // Stopped first: with lyrics from the cache right behind the status, one still shrinking hasn't moved yet and looks finished.
         this.fitTimeline?.stop();
         this.fitTimeline = null;
-        const target = this._wantedHeight(this.maxCardH ?? CARD_H);
+        const target = this._wantedHeight(this.cardRect.w, this.maxCardH ?? CARD_H);
         if (target === this.cardRect.h)
             return;
         const apply = h => {

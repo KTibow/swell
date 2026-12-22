@@ -196,7 +196,6 @@ class LyricsView extends St.Widget {
         this.add_child(this.column);
         this.placeholder = new St.Label({style_class: 'swell-placeholder', visible: false});
         this.placeholder.clutter_text.line_wrap = true;
-        this.placeholder.clutter_text.line_alignment = Pango.Alignment.CENTER;
         this.add_child(this.placeholder);
         this.fade = new EdgeFadeEffect();
         this.add_effect(this.fade);

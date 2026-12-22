@@ -38,11 +38,11 @@ ev 'const c=swellDev.ctl(); c.lyrics.client={get:async()=>({kind:"fail",retryAft
 sleep 1
 check "busy lrclib says so" "$(ev 'swellDev.ctl().ui.lyricsView.placeholder.text')" "(true, '\"lrclib is busy, still trying\"')"
 check "pill still shows the title with no lyrics" "$(val 's.shown')" "true"
-h=$(val 'swellDev.ctl().ui.cardRect.h'); [ "$h" -lt 220 ] && pass "status card is short ($h px)" || fail "status card is short" "$h px"
+check "status card is square" "$(val 'swellDev.ctl().ui.cardRect.h === swellDev.ctl().ui.cardRect.w')" "true"
 ev 'const c=swellDev.ctl(); c.lyrics.cancel(); c.ui.setLyrics({kind:"none",lines:[]}); true' >/dev/null
 sleep 0.3
 check "no lyrics says so" "$(ev 'swellDev.ctl().ui.lyricsView.placeholder.text')" "(true, '\"No lyrics found for this song\"')"
-h=$(val 'swellDev.ctl().ui.cardRect.h'); [ "$h" -lt 220 ] && pass "no-lyrics card is short ($h px)" || fail "no-lyrics card is short" "$h px"
+check "no-lyrics card is square" "$(val 'swellDev.ctl().ui.cardRect.h === swellDev.ctl().ui.cardRect.w')" "true"
 ev 'const c=swellDev.ctl(); c.ui.setLyrics(c.model); true' >/dev/null
 h=$(val 'swellDev.ctl().ui.cardRect.h'); [ "$h" -gt 400 ] && pass "lyrics fill the card ($h px)" || fail "lyrics fill the card" "$h px"
 u=$(val 'Math.round(s.uncertaintyMs)'); [ "${u:-999}" -lt 40 ] && pass "position clock converged (+-$u ms)" || fail "position clock converged" "+-$u ms"
