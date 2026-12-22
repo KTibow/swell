@@ -164,7 +164,7 @@ async function search() {
     const song = (id, albumName) => ({id, artistName: 'Band', trackName: `Song ${id}`, albumName, duration: 200, plainLyrics: `w ${id}`});
     write(`${server}/records.json`, JSON.stringify([song(1, 'One'), song(2, 'Two'), song(3, 'Three')]));
     // Its discography is known, so the stores aren't asked for it.
-    write(cacheDir('albums', `${sha256('band')}.json`), JSON.stringify({at: Date.now(), artist: 'Band', releases: []}));
+    write(cacheDir('albums', `${sha256('band')}.json`), JSON.stringify({at: Date.now(), artist: 'Band', ranked: true, releases: []}));
     const fake = Gio.Subprocess.new(['python3', `${srcDir}/tests/fake_lrclib.py`, server], Gio.SubprocessFlags.NONE);
     await until(() => read(`${server}/port`));
     GLib.setenv(`${NAME.toUpperCase()}_LRCLIB_URL`, `http://127.0.0.1:${read(`${server}/port`)}/api`, true);

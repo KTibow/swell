@@ -55,7 +55,8 @@ export async function readJson(path, cancellable = null) {
     try {
         return JSON.parse(new TextDecoder().decode(await loadBytes(path, cancellable)));
     } catch (e) {
-        if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+        // Out of files says nothing about this one, and a list made without it would be wrong.
+        if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) || (outright && e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.TOO_MANY_OPEN_FILES)))
             throw e;
         return null;
     }
@@ -112,7 +113,13 @@ export function listNames(path, cancellable = null) {
                 const dir = GLib.Dir.open(path, 0);
                 for (let name; (name = dir.read_name());)
                     names.push(name);
+                // Left to the garbage collector, a big library runs into the limit on open files.
+                dir.close();
             } catch (e) {
+                if (e.matches?.(GLib.FileError, GLib.FileError.MFILE)) {
+                    reject(e);
+                    return;
+                }
                 // it isn't there
             }
             resolve(names);

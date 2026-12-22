@@ -121,6 +121,19 @@ async function sharedBothWays() {
     check('prep: terminal artist walk works with no extension running', walked.ok, walked.err.slice(-300));
     const next = await nextSongs('Walked Band');
     check('prep: the album walk\'s songs are what\'s next', next.length === 3, String(next.length));
+    // Settings gets 1024 open files, where the shell and what it starts have far more.
+    for (let i = 0; i < 90; i++)
+        await store.putRecord({id: 9000 + i, trackName: `Many ${i}`, artistName: 'Big Band', albumName: 'Big', duration: 100 + i, plainLyrics: `words ${i}`});
+    write(cacheDir('albums', `${sha256(normalize('Big Band'))}.json`), JSON.stringify({at: Date.now(), artist: 'Big Band', ranked: true, releases: [{title: 'Big', artist: 'Big Band', type: 'album', date: '2020-01-01', tracks: Array.from({length: 90}, (_x, i) => ({title: `Many ${i}`, artist: 'Big Band', duration: 100 + i, n: i + 1, disc: 1}))}]}));
+    const many = await python(`
+import resource, sys
+resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+sys.argv = ["swell-prep", "next", "--all", "--artist", "Big Band"]
+from swell_prep.cli import main
+main()
+`);
+    const big = many.ok ? JSON.parse(many.out).songs : [];
+    check('a library with more folders than a process may have open is read whole', big.length === 90 && big.every(x => x.listing), `${big.length} songs, ${big.filter(x => x.listing).length} listed ${many.err.slice(-300)}`);
     before = requests();
     const second = await service.lookupRecord(track('Walked Band', 'Third'), null);
     check('extension: an unprepared song from prep\'s walk is there at once', second?.id === 4 && second.syncedLyrics.includes('Third'));
