@@ -1,17 +1,16 @@
 // Finds lyrics for a track exactly once: single flight, cancelled on track change, strict about matches.
 //
-//   sidecar -> the lyrics store -> /api/get, /api/search, /api/search?q= -> title-only search
+//   sidecar -> the lyrics store -> /api/get, /api/search, /api/search?q= -> /api/search by "artist title"
 //
 // lrclib sheds load with 503s at random, per request, sometimes for hours. So each artist + title goes round all its
 // endpoints, which ask the same strict question, until one answers; it keeps going with backoff for as long as the
-// track is current. Title-only only runs after the artist lookups truly answered "nothing". A failed request is never
-// cached and never counts as "nothing". Showing nothing beats showing another song's lyrics. Everything learned goes in the
+// track is current. A failed request is never cached and never counts as "nothing". Showing nothing beats showing another song's lyrics. Everything learned goes in the
 // store, where the Songs page and the artist walk read it too.
 import Gio from 'gi://Gio';
 import {isCancelled, sleep} from './io.js';
 import {adoptWordSync, loadSidecar, loadSidecarByLyrics} from './sidecar.js';
 import {missedAgo} from './lyricsStore.js';
-import {acceptExact, candidatesFor, isSong, pickTitleOnly, pickWithArtist} from '../lib/matching.js';
+import {acceptExact, candidatesFor, isSong, pickWithArtist} from '../lib/matching.js';
 import {parseLrc, parseLyricsfile, plainLetters} from '../lib/lyricsModel.js';
 
 export const NO_LYRICS = Object.freeze({kind: 'none', lines: [], plain: null, source: null});
@@ -224,23 +223,22 @@ export class LyricsService {
     }
 
     async _lookup(track, cancellable) {
-        const {lookups, titleOnly: anyArtist} = candidatesFor(track);
-        // Title-only is for a player's channel name standing in for an artist. Told who it's by, another artist's song of that name is just wrong.
-        const titleOnly = track.artistKnown ? [] : anyArtist;
+        const {lookups} = candidatesFor(track);
         const dur = track.lengthSec;
         const opts = {cancellable};
 
         const durationParam = dur >= 1 && dur <= 3600 ? Math.round(dur) : null;
         const missed = async song => missedAgo(await this.store.asked(song, cancellable), dur) < MISS_KEPT_MS;
-        // What's still unanswered for each lookup. "exact" is /api/get; "listed" is either form of search.
+        // What's still unanswered for each lookup. "exact" is /api/get; "listed" is either form of search, and
+        // "uploads" the one for a channel's name as the artist and the real one in the title.
         const open = [];
         for (const want of lookups) {
             if (!await missed(want))
-                open.push({want, exact: true, exactNoAlbum: !!track.album, listed: true});
+                open.push({want, exact: true, exactNoAlbum: !!track.album, listed: true, uploads: true});
         }
         // One lookup finding it settles the others that came up empty: they weren't wrong about the song, only about what it's called.
         const tried = o => open.filter(x => x !== o && x.listing).map(x => x.want);
-        for (let attempt = 0; open.some(o => o.exact || o.exactNoAlbum || o.listed); attempt++) {
+        for (let attempt = 0; open.some(o => o.exact || o.exactNoAlbum || o.listed || o.uploads); attempt++) {
             if (attempt > 0)
                 await this._pause(attempt - 1, cancellable);
             for (const o of open) {
@@ -278,32 +276,21 @@ export class LyricsService {
                         o.listing = {listed, full: listed.length >= SEARCH_PAGE};
                     }
                 }
+                if (!o.listed && o.uploads) {
+                    const r = await this._try(() => this.client.search({track_name: `${want.artist} ${want.title}`}, opts));
+                    if (r) {
+                        o.uploads = false;
+                        const listed = r.kind === 'ok' && Array.isArray(r.json) ? r.json : [];
+                        const hit = pickWithArtist(listed, want, dur);
+                        if (hit)
+                            return this._learned([want, ...tried(o)], track, {hit, listed}, cancellable);
+                        o.listing.listed.push(...listed);
+                    }
+                }
             }
         }
         for (const {want, listing} of open)
             await this._learned([want], track, listing, cancellable);
-        // Only reachable once every lookup above truly answered "nothing".
-        for (const title of titleOnly) {
-            if (await missed({artist: '', title}))
-                continue;
-            for (let attempt = 0, r = null; !r; attempt++) {
-                if (attempt > 0)
-                    await this._pause(attempt - 1, cancellable);
-                r = await this._try(() => this.client.search({track_name: title}, opts));
-                if (r?.kind === 'ok' && Array.isArray(r.json)) {
-                    const hit = pickTitleOnly(r.json, title, dur);
-                    if (hit) {
-                        await this.store.putGuess(track, hit, cancellable).catch(e => {
-                            if (isCancelled(e))
-                                throw e;
-                            console.warn(`lyrics cache: ${e.message}`);
-                        });
-                        return hit;
-                    }
-                }
-            }
-            await this.store.noteAsked({artist: '', title, duration: dur}, {}, cancellable);
-        }
         return null;
     }
 }

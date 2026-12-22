@@ -148,8 +148,8 @@ lyrics, then asks lrclib, starting with an exact lookup and going on to looser s
 - **Credits can differ.** "Tanger" and "Disphing; Tanger" are the same artist credit if the title, version and length match
   too.
 - **YouTube-style names** work: `Artist - Title (Official Video)` under a channel's name, `Artist - Topic`, `ArtistVEVO`.
-- **Title alone** is the last resort, for uploads and files with no proper tags. The length has to be within 2 s, and if two
-  different songs fit, Swell shows nothing.
+- **Uploads under a channel's name** count too, when the title says who it's by: "LIZOT - On The Move" from "Diversity". A title
+  that only matches someone else's song doesn't.
 - **Saved for next time.** Lyrics are kept in `~/.cache/swell`, so playing a song again makes no request. That lrclib has
   nothing is remembered for 3 days.
 - **In the card,** backing vocals in parentheses are dimmer, and lines that repeat are treated as the chorus and set larger.

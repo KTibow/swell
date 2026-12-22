@@ -14,7 +14,7 @@ if (!GLib.getenv('SWELL_TEST_TMP')) {
 }
 const tmp = GLib.getenv('SWELL_TEST_TMP');
 const {NAME} = await import('../src/constants.js');
-const {sha256} = await import('../src/core/io.js');
+const {cacheDir, sha256, writeJson} = await import('../src/core/io.js');
 const {songAliases, videoKey} = await import('../src/lib/matching.js');
 const {linkSidecar, loadSidecar, sidecarPath} = await import('../src/core/sidecar.js');
 const {LyricsStore} = await import('../src/core/lyricsStore.js');
@@ -68,14 +68,21 @@ const service = new LyricsService({get: () => check('no network', false), search
 check('lyrics: found under Tanger', (await service.lookupRecord({artist: 'Tanger', title: 'BAD NUMBER!', album: '', lengthSec: 180}, null))?.id === 1);
 check('lyrics: found under Disphing', (await service.lookupRecord({artist: 'Disphing', title: 'BAD NUMBER!', album: '', lengthSec: 181}, null))?.id === 1);
 
-// Told who a song's by, another artist's song of that name isn't it, however close the length. This was SVRGE's SEASONS getting The Veer Union's lyrics.
+// Another artist's song of that name isn't it, however close the length. This was SVRGE's SEASONS getting The Veer Union's lyrics.
 const stranger = {id: 3, trackName: 'Seasons', artistName: 'The Veer Union', albumName: 'Against the Grain', duration: 242, plainLyrics: 'not theirs', syncedLyrics: null};
-const strangers = new LyricsService({get: async () => ({kind: 'notfound'}), search: async () => ({kind: 'ok', json: [stranger]})}, new LyricsStore());
-check('title-only: still there for a player', (await strangers.lookupRecord({artist: 'Some Channel', title: 'SEASONS', album: '', lengthSec: 240}, null))?.id === 3);
-check('title-only: never when the artist is known', await strangers.lookupRecord({artist: 'SVRGE', title: 'SEASONS', album: '', lengthSec: 240, artistKnown: true}, null) === null);
-await new LyricsStore().putGuess({artist: 'SVRGE', title: 'Remembered', lengthSec: 240}, {...stranger, trackName: 'Remembered'});
-check('title-only: a guess is remembered for the player', (await strangers.lookupRecord({artist: 'SVRGE', title: 'Remembered', album: '', lengthSec: 240}, null))?.id === 3);
-check('title-only: a remembered guess doesn\'t count either', await strangers.lookupRecord({artist: 'SVRGE', title: 'Remembered', album: '', lengthSec: 240, artistKnown: true}, null) === null);
+const lrclibHas = (...json) => new LyricsService({get: async () => ({kind: 'notfound'}), search: async p => ({kind: 'ok', json: p.artist_name ? [] : json})}, new LyricsStore());
+check('a stranger\'s song of the same name and length isn\'t it', await lrclibHas(stranger).lookupRecord({artist: 'SVRGE', title: 'SEASONS', album: '', lengthSec: 240}, null) === null);
+// Swell used to take those for a player's songs, and kept them marked.
+const guessed = {id: 3, artist: 'The Veer Union', title: 'Seasons', duration: 242, blob: await new LyricsStore().putRecord(stranger), plain: true, guess: true};
+for (const key of songAliases('SVRGE', 'Guessed'))
+    await writeJson(cacheDir('idx', sha256(key), '3.json'), guessed);
+const [held] = await new LyricsStore().answers([{artist: 'SVRGE', title: 'Guessed', duration: 240}]);
+check('one kept from when it was isn\'t either', held.record === null);
+// An upload under a channel's name, with the artist in the title.
+const upload = {id: 4, trackName: 'LIZOT - On The Move (feat. PRISKA)', artistName: 'Diversity', albumName: 'Diversity Videos', duration: 139, plainLyrics: 'on the move', syncedLyrics: null};
+const lizot = {artist: 'LIZOT', title: 'On The Move', album: '', lengthSec: 139};
+check('an upload with the artist in its title is found', (await lrclibHas(upload).lookupRecord(lizot, null))?.id === 4);
+check('and the next time it\'s saved', (await new LyricsStore().find(lizot))?.id === 4);
 
 // The real failure: a player's name for a song prepared under its lrclib listing.
 const words = Array.from({length: 60}, (_, i) => `word${i}`);
@@ -130,6 +137,18 @@ const measured = `${dir}/measured.json`;
 put(measured, doc2('M', 'listed', 200, lrc(words), {audio_s: 203}));
 await linkSidecar(measured);
 check('the audio\'s own length decides', await found('M', 'listed', 203) === measured && await found('M', 'listed', 200) === null);
+
+// Start Small, made from a visualizer that runs two seconds past the song. Its words land where lrclib has them, so only the end differs.
+const outro = async (title, made_by, audio_s = 202) => {
+    const path = `${dir}/${title}.json`;
+    put(path, JSON.stringify({...JSON.parse(doc2('M', title, 200, lrc(words.map(w => `${w}${title}`)), {audio_s})), made_by}));
+    await linkSidecar(path);
+    return await found('M', title, 200) === path;
+};
+check('a longer upload plays if its words start on time', await outro('sameStart', {offset: 0.03}));
+check('but not if they\'re shifted', !await outro('shifted', {offset: -1.9}));
+check('nor if nobody could tell', !await outro('unmeasured', {offset: 0}) && !await outro('unsaid', {}));
+check('nor if it\'s far too long', !await outro('muchLonger', {offset: 0.03}, 209));
 
 // The real failure: Flare played while the player still showed The Peace's link, so The Peace was taken for Flare and never got made.
 const flare = `${dir}/flare.json`, peace = 'CxHxOxMxowQ';

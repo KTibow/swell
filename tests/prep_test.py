@@ -209,6 +209,24 @@ eq("redo: only that stage changes", (read("words")["lyrics"], read("analysis")["
 prep_mod._write_sidecar(split, {**whole, "match": {"artist": "someone", "lrclib": {"id": 9}}}, only=["words"])
 eq("redo: which listing the words came from is kept with the song, and nothing else", json.load(open(split))["match"], {"artist": "a", "lrclib": {"id": 9}})
 
+prep_mod._write_sidecar(split, {**whole, "match": {"artist": "a", "lrclib": {"id": 9}}, "made_by": {**whole["made_by"], "offset": 0.05}}, only=["words"])
+eq("redo: how far lrclib's times were off is kept with the song", json.load(open(split))["made_by"], {"separator": "s", "offset": 0.05})
+
+# The upload a listing named is a music video, two seconds longer than the song. The song itself is there to be found.
+real = (fetch._video, fetch._search)
+video, proper = (up(id=i, title="incentive", channel="Disphing", duration=d) for i, d in (("musicvideo1", 219), ("theproper12", 217)))
+searched = []
+def look(named, hits):
+    searched.clear()
+    fetch._video = lambda *a: named
+    fetch._search = lambda *a: searched.append(1) or iter(hits)
+    got = fetch.find_known(named["id"], "Disphing", "incentive", 217)
+    return got["id"], fetch.identity(got).get("closest", False), len(searched)
+eq("a named upload of the right length: no search", look(proper, [video]), ("theproper12", False, 0))
+eq("a named upload that's a little off: a closer one wins", look(video, [proper]), ("theproper12", True, 1))
+eq("unless there isn't one, and that's written down", look(video, []), ("musicvideo1", True, 1))
+fetch._video, fetch._search = real
+
 # Made again: the upload the song was made from, by its ID. A stage redone needs that very audio, so if it's gone, all of it is done again.
 asked, made = [], {}
 real = (prep_mod._sidecar_tool, prep_mod.fetch)

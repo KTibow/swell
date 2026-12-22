@@ -186,7 +186,7 @@ const ordered = catalogTracks([{title: 'href_v1.1', type: 'ep', year: 2025, trac
 check('catalog: a remix is another version, not an original', ordered.filter(m => /remix/i.test(m.title)).every(m => m.tier === 2) && ordered.filter(m => !/remix/i.test(m.title)).every(m => m.tier === 0));
 check('catalog: albums before EPs, in track order', ordered.map(m => m.title).slice(0, 2).join() === 'inertia,incentive');
 // The order songs get prepared in.
-const {artistSongs, takeTurns, worthAskingAgain, worthRebuilding} = await import('../src/lib/songOrder.js');
+const {artistSongs, lineUp, placesIn, worthAskingAgain, worthRebuilding, wouldAdd} = await import('../src/lib/songOrder.js');
 const orderRec = (id, title, more = {}) => ({id, artistName: 'E', trackName: title, duration: 200, tier: /remix/i.test(title) ? 2 : 0, syncedLyrics: 'x', song: {names: []}, ...more});
 const releases = [{title: 'A', type: 'album', year: 2020, tracks: [{n: 2, disc: 1, title: 'two', duration: 200}, {n: 1, disc: 1, title: 'one', duration: 200}, {n: 3, disc: 1, title: 'three (Remix)', duration: 200}]}];
 const eSongs = artistSongs('E', releases, [orderRec(1, 'only here'), orderRec(2, 'one', {plainLyrics: 'x'}), orderRec(3, 'a remix (remix)')], [{artist: 'E', title: 'uploaded', duration: 100}], 50);
@@ -196,7 +196,19 @@ check('order: another length is another song', artistSongs('E', releases, [order
 const within = (records, limit) => artistSongs('E', releases, records, [], limit).map(s => s.why ?? 'in').join();
 check('order: the limit counts the discography, and doesn\'t cut it', within([orderRec(1, 'x'), orderRec(2, 'y')], 4) === 'in,in,in,in,over' && within([orderRec(1, 'x')], 1) === 'in,in,in,over');
 check('order: the limit keeps originals over better-synced remixes', artistSongs('E', [], [orderRec(1, 'r (Remix)', {hasWordSync: true, lyricsfile: 'y'}), orderRec(2, 'plain', {syncedLyrics: null, plainLyrics: 'x'})], [], 1)[0].title === 'plain');
-check('turns: everyone\'s first, then everyone\'s second, by their place in their own list', takeTurns([['a1', 'a2'], ['b1']]).join() === 'a1,b1,a2');
+const popular = artistSongs('E', [{...releases[0], tracks: releases[0].tracks.map(t => ({...t, rank: {one: 10, two: 90, 'three (Remix)': 500}[t.title]}))}], [orderRec(1, 'only here')], [], 50);
+check('order: the popular one first, but no remix ahead of an original', popular.map(s => s.title).join() === 'two,one,only here,three (Remix)', popular.map(s => s.title).join());
+const half = artistSongs('E', [{title: 'B', type: 'album', year: 2020, tracks: [['low', 1], ['unranked'], ['mid', 5], ['top', 9]].map(([title, rank], i) => ({n: i, disc: 1, title, duration: 200, rank}))}], [], [], 50).map(s => s.title).join();
+check('order: a track Deezer doesn\'t have goes in the middle', half === 'top,unranked,mid,low', half);
+const both = ['words', 'analysis', 'beats'], entry = (id, nth, more = {}) => ({id, who: 0, tier: 0, nth, parts: both, plays: 0, ...more});
+const lined = (...entries) => lineUp(entries).map(e => e.id).join();
+check('line: everyone\'s first, then everyone\'s second', lined(entry('a1', 1), entry('a2', 2), entry('b1', 1, {who: 1})) === 'a1,b1,a2');
+check('line: in a tie, whoever is played most', lined(entry('a1', 1), entry('b1', 1, {who: 1, plays: 5})) === 'b1,a1');
+check('line: how much is missing only settles a tie', lined(entry('background2', 2, {parts: ['analysis', 'beats'], plays: 9}), entry('beats2', 2, {parts: ['beats']}), entry('words2', 2, {parts: ['words']}), entry('all2', 2), entry('all3', 3)) === 'all2,words2,background2,beats2,all3');
+check('line: a missing part of an original goes before a whole remix', lined(entry('remix', 1, {tier: 2}), entry('part', 40, {parts: ['analysis', 'beats']})) === 'part,remix');
+const {places, find} = placesIn([[{artist: 'A', title: 'x', duration: 100, tier: 0, names: []}, {artist: 'A', title: 'y', duration: 100, tier: 0, names: [{artist: 'A', title: 'why'}]}, {artist: 'A', title: 'x (Remix)', duration: 100, tier: 2, names: []}]]);
+check('line: a prepared song has its listing\'s place, by any of its names', find({artist: 'A', title: 'why', duration: 101}).nth === 2 && find({artist: 'A', title: 'x (Remix)', duration: 100}).nth === 1 && find({artist: 'A', title: 'z', duration: 100}) === null && places.size === 3);
+check('line: only lyrics nobody timed by hand are worth timing', wouldAdd({syncedLyrics: 'x'}).includes('words') && !wouldAdd({hasWordSync: true}).includes('words') && !wouldAdd(undefined).includes('words') && wouldAdd(undefined, false).includes('words'));
 const madeFrom = (origin, more = {}) => ({origin, lrclib: null, instrumental: false, ...more});
 const word = {id: 5, hasWordSync: true, lyricsfile: 'y'}, line = {id: 6, syncedLyrics: 'x'}, plain = {id: 7, plainLyrics: 'x'};
 check('rebuild: word over line over plain over none', worthRebuilding(madeFrom('lrclib line sync + alignment'), word) && worthRebuilding(madeFrom('lrclib plain lyrics + alignment'), line) && worthRebuilding(madeFrom(null), plain));
@@ -247,10 +259,14 @@ const aligned = {origin: 'lrclib line sync + alignment', lyric_words: 10, matche
 const all = ['words', 'analysis', 'beats'];
 await says('prepared before lrclib had lyrics', comingUp(twoIs({}, all, {lyrics: {}})), 'Coming up', '1 song ahead of it · Line synced on lrclib');
 await says('the same in a file from before parts', comingUp(twoIs({}, null, {lyrics: {}})), 'Coming up', '1 song ahead of it · Line synced on lrclib');
-await says('no beats', comingUp(twoIs(aligned, ['words', 'analysis'], id2)), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Up next: beats');
+await says('no beats', comingUp(twoIs(aligned, ['words', 'analysis'], id2)), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Coming up: beats · 1 song ahead of it');
 await says('no beats, and the rest are done', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), sidecars: [twoIs(aligned, ['words', 'analysis'], id2).sidecars[0], {...sidecar('T', 'one', 100, aligned, {match: {lrclib: {id: 1}}}), stages: all}]}), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Up next: beats');
 await says('better lyrics', comingUp(twoIs({origin: 'lrclib plain lyrics + alignment'}, all)), 'Publish this timing', 'Coming up: better lyrics · 1 song ahead of it');
-await says('no lyrics anywhere, and no beats', comingUp({...twoIs({}, ['words', 'analysis'], {lyrics: {}}), walks: walkT(inLine.walks[0].songs[0], listing(2, 'T', 'an album', 'two', 100, {synced: false, plain: false}))}), 'No lyrics found', 'Prepared, with no lyrics · Up next: beats');
+await says('no lyrics anywhere, and no beats', comingUp({...twoIs({}, ['words', 'analysis'], {lyrics: {}}), walks: walkT(inLine.walks[0].songs[0], listing(2, 'T', 'an album', 'two', 100, {synced: false, plain: false}))}), 'No lyrics found', 'Prepared, with no lyrics · Coming up: beats · 1 song ahead of it');
+const offBy = (extra, stages = all) => twoIs({...aligned, offset: -1.9}, stages, {match: {...id2.match, audio_s: 102, ...extra}});
+await says('made from the wrong upload', comingUp(offBy({})), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Coming up: a closer upload · 1 song ahead of it');
+await says('made from the closest upload there is', comingUp(offBy({youtube: {closest: true}})), '✅ Word synced here', 'Lyrics match: 9 of 10 words');
+await says('nothing closer to be had, for now', comingUp({...offBy({}), failed: [cut(100, {artist: 'T', title: 'two', no_audio: true, at: 1, recheck_at: 9e12})]}), '✅ Word synced here', 'Lyrics match: 9 of 10 words');
 await says('nothing missing', comingUp(twoIs(aligned, all, id2)), '✅ Word synced here', 'Lyrics match: 9 of 10 words');
 await says('a part being done', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), status: {state: 'working', song: {artist: 'T', title: 'two', duration: 100}, stage: 'finding beats'}}), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Preparing its beats (finding beats)');
 await says('a part that failed', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), failed: [{artist: 'T', title: 'two', duration: 100, reason: 'broke'}]}), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Failed on its beats: broke');

@@ -30,9 +30,10 @@ export class SongSet {
     }
 }
 
-// All of one artist's songs in the order they're due, prepared or not: what's been done keeps its place, so the limit and the turns below don't shift as songs
-// get done. Their own songs, then features, then other versions, and a remix never goes ahead of an original even if the original is only on lrclib. Within those,
-// the discography in order, then what only lrclib or yt-dlp knows, best lyrics first. The limit is on the total, and only that second kind stops at it.
+// All of one artist's songs, likeliest to be played first, prepared or not: what's been done keeps its place, so the limit and the places below don't shift as
+// songs get done. Their own songs, then features, then other versions, and a remix never goes ahead of an original even if the original is only on lrclib. Within
+// those, the discography by popularity (Deezer's, and a track it doesn't have counts as this artist's middling one; with none at all, albums in order), then what
+// only lrclib or yt-dlp knows, best lyrics first. The limit is on the total, and only that second kind stops at it.
 // What isn't coming is last, with why: past the limit, and left, the listings that already say so. on says which release it goes under on the artist's tab, and
 // names has every listing it was folded from.
 export function artistSongs(artist, releases, records, uploads, limit, left = []) {
@@ -69,7 +70,9 @@ export function artistSongs(artist, releases, records, uploads, limit, left = []
     }
     // Sorted by more than the tier before it's cut, so the limit keeps originals over a pile of well-synced remixes.
     extras.sort((a, b) => a.tier - b.tier || lyricRank(b.record) - lyricRank(a.record));
-    const line = [...tracks, ...extras.splice(0, Math.max(0, limit - tracks.length))].sort((a, b) => a.tier - b.tier);
+    const ranks = tracks.map(t => t.rank).filter(Boolean).sort((a, b) => a - b), middling = ranks[ranks.length >> 1] ?? 0;
+    const popularity = new Map(tracks.map(t => [t, t.rank || middling])), popularityOf = s => popularity.get(s) ?? -1;
+    const line = [...tracks, ...extras.splice(0, Math.max(0, limit - tracks.length))].sort((a, b) => a.tier - b.tier || popularityOf(b) - popularityOf(a));
     extras.forEach(e => {
         e.why = 'over';
     });
@@ -77,12 +80,30 @@ export function artistSongs(artist, releases, records, uploads, limit, left = []
     return [...line, ...extras];
 }
 
-// Everyone's first song, then everyone's second. By a song's place in the artist's whole list and not among those left: worked out afresh each time, the artist
-// who just had a turn would otherwise be first again, and finish before anyone else started.
-export function takeTurns(lists) {
-    return lists.flatMap((songs, who) => songs.map((song, turn) => ({song, turn, who})))
-        .sort((a, b) => a.turn - b.turn || a.who - b.who)
-        .map(x => x.song);
+// What preparing would add to a song that isn't yet: a background always, and word timing if there are lyrics nobody has timed by hand. asked: whether lrclib has
+// been. Until then it's taken to have them.
+export const wouldAdd = (record, asked = true) => [...(record ? !record.instrumental && !record.hasWordSync : !asked) ? ['words'] : [], 'analysis', 'beats'];
+
+// Where every song stands in its artist's list, counted within its tier. Not among those left: worked out afresh each time, the artist who just had a turn would
+// otherwise be first again, and finish before anyone else started.
+export function placesIn(lists) {
+    const songs = new SongSet(), places = new Map();
+    lists.forEach((list, who) => {
+        const counts = [0, 0, 0];
+        for (const song of list) {
+            places.set(song, {who, tier: song.tier, nth: ++counts[song.tier]});
+            [song, ...song.names].forEach(n => songs.add(song, n));
+        }
+    });
+    return {places, find: song => places.get(songs.get(song)) ?? null};
+}
+
+// One line for everything, whether it's a whole song or some of its parts. entries: {who, tier, nth, parts, plays}. Every artist's own songs, then features, then
+// other versions. Within those, everyone's most popular song, then everyone's second. How much is missing only settles a tie, since the time it takes goes with
+// it: a background alone is 44% of the work of a whole song. More to gain first, and words over anything else, then whoever is played most.
+export function lineUp(entries) {
+    const gain = e => e.parts.length + (e.parts.includes('words') ? 10 : 0);
+    return [...entries].sort((a, b) => a.tier - b.tier || a.nth - b.nth || gain(b) - gain(a) || b.plays - a.plays || a.who - b.who);
 }
 
 // Songs held back by a network or lrclib problem go behind the others, longest wait first, so one bad download can't hold up the rest.

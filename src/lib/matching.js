@@ -72,9 +72,11 @@ export function titlesMatch(a, b) {
     return x.canon === y.canon && x.version === y.version;
 }
 
+// "LIZOT - On The Move": who it's by, then its name.
+const DASHED = /^(.+?)\s+[-–—~|]\s+(.+)$/u;
 const stripRemaster = t => t.replace(REMASTER, '').replace(REMASTER_BR, '').trim();
 
-// Metadata -> lookups to try in order, each {artist, title}, plus whether the artist field is trustworthy.
+// Metadata -> lookups to try in order, each {artist, title}.
 // Handles "Artist - Title (Official Video)" under a channel name, and "Artist - Topic".
 export function candidatesFor({artist, title, album = '', url = ''}) {
     const {artist: cleaned, channel} = cleanArtist(artist);
@@ -87,7 +89,7 @@ export function candidatesFor({artist, title, album = '', url = ''}) {
             out.push({artist: a, title: t});
     };
 
-    const m = stripRemaster(rawTitle) === rawTitle ? rawTitle.match(/^(.+?)\s+[-–—~|]\s+(.+)$/u) : null;
+    const m = stripRemaster(rawTitle) === rawTitle ? rawTitle.match(DASHED) : null;
     const left = m?.[1], right = m?.[2];
     const web = /^https?:/i.test(url);
     const leftIsArtist = left && artistsMatch(left, cleaned);
@@ -111,36 +113,25 @@ export function candidatesFor({artist, title, album = '', url = ''}) {
     }
     if (m && !leftIsArtist && !rightIsArtist && !channel && !web && cleaned)
         push(left, right);
-
-    // Title-only lookups are for uploads whose "artist" is a channel name. A music library's artist tag is
-    // trusted: a miss there means lrclib lacks the song, not that someone else's song is close enough.
-    const titleOnly = !album || web || channel || !cleaned;
-    return {
-        lookups: out,
-        titleOnly: titleOnly ? [...new Set([m && (channel || web) ? right : null, rawTitle].filter(Boolean))] : [],
-    };
+    return {lookups: out};
 }
 
-export const DURATION_TOLERANCE = 3;          // seconds, with an artist match
-export const TITLE_ONLY_TOLERANCE = 2;        // seconds, with nothing but the title to go on
+export const DURATION_TOLERANCE = 3;          // seconds
 
 const quality = r => (r.instrumental ? 0 : r.hasWordSync ? 3 : r.syncedLyrics ? 2 : r.plainLyrics ? 1 : 0);
-
-function firstLyricLine(r) {
-    const s = r.syncedLyrics ?? r.plainLyrics ?? '';
-    for (const l of s.split('\n')) {
-        const t = normalize(l.replace(/\[[^\]]*\]/g, ''));
-        if (t)
-            return t;
-    }
-    return '';
-}
 
 // Pick the record for a track from artist-scoped /api/search results, or null. Durations must agree when known:
 // a wrong version shows wrong lines at wrong times, which is worse than nothing.
 export const pickWithArtist = (results, want, durationSec) => rankFits(results.filter(r => isSong(r, want)), durationSec)[0] ?? null;
 
-export const isSong = (r, want) => titlesMatch(r.trackName, want.title) && artistsMatch(r.artistName, want.artist);
+// What a listing says it is, as {artist, title}. Some are uploaded under a channel's name with the real one in the title, like Diversity's
+// "LIZOT - On The Move (feat. PRISKA)", so that's a second way to read one. A title alone never says who it's by.
+export function namings({artistName, trackName}) {
+    const m = String(trackName ?? '').match(DASHED);
+    return [{artist: artistName, title: trackName}, ...(m ? [{artist: m[1], title: m[2]}] : [])];
+}
+
+export const isSong = (r, want) => namings(r).some(n => titlesMatch(n.title, want.title) && artistsMatch(n.artist, want.artist));
 
 // Listings already known to be one song's, down to the ones at this length, best first.
 export function rankFits(listings, durationSec) {
@@ -157,26 +148,6 @@ function rank(list, durationSec) {
             return (b.duration ?? 0) - (a.duration ?? 0);
         return Math.abs((a.duration ?? 0) - durationSec) - Math.abs((b.duration ?? 0) - durationSec);
     });
-}
-
-// Title-only: normalized title equality and a tight duration, and it has to be unambiguous. Two different
-// songs sharing a title and a length means we can't know, so we show nothing.
-export function pickTitleOnly(results, title, durationSec) {
-    if (!(durationSec > 0))
-        return null;
-    const ok = results.filter(r =>
-        normalize(cleanTitle(r.trackName)) === normalize(cleanTitle(title)) &&
-        Math.abs((r.duration ?? 0) - durationSec) <= TITLE_ONLY_TOLERANCE);
-    if (!ok.length)
-        return null;
-    const withWords = ok.filter(r => !r.instrumental && quality(r) > 0);
-    const distinct = new Set(withWords.map(firstLyricLine));
-    if (distinct.size > 1)
-        return null;
-    const instrumentalToo = ok.some(r => r.instrumental);
-    if (instrumentalToo && withWords.length)
-        return null;
-    return rank(ok, durationSec)[0];
 }
 
 // /api/get answered for this signature. It fuzzes on the server, so check it before believing it.

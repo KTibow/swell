@@ -11,6 +11,18 @@ export const sidecarLength = doc => doc?.match?.audio_s ?? doc?.match?.duration_
 export const SAME_UPLOAD_TOLERANCE_S = 3;
 export const SAME_CUT_TOLERANCE_S = 1;
 
+// How far lrclib's times can be from the audio's before a song counts as shifted. Prep measures it.
+const SAME_START_S = 0.2;
+
+// Whether a song's file can be played along with a track this long. Its audio is that long, or the listing it was made for is and only the end of the upload
+// differs, which its words landing on lrclib's times shows.
+export function fitsTrack(doc, lengthSec) {
+    if (validateSidecar(doc, lengthSec, SAME_CUT_TOLERANCE_S))
+        return true;
+    const shift = doc?.made_by?.offset, listed = doc?.match?.duration_s;
+    return validateSidecar(doc, lengthSec, SAME_UPLOAD_TOLERANCE_S) && !!shift && Math.abs(shift) <= SAME_START_S && Math.abs(listed - lengthSec) <= SAME_CUT_TOLERANCE_S;
+}
+
 export function validateSidecar(doc, lengthSec, tolerance = SAME_CUT_TOLERANCE_S) {
     if (!doc || doc.version !== SIDECAR_VERSION)
         return false;

@@ -10,9 +10,9 @@ import {Outage, Prefetcher} from './prefetch.js';
 import {hasStage, STAGES} from './stages.js';
 import {adoptWordSync, alreadyPrepared, readSidecar} from './sidecar.js';
 import {mergeArtists} from '../lib/artistList.js';
-import {artistsMatch, cleanArtist, normalize, runsPastEnd, SongFolder, splitArtists} from '../lib/matching.js';
+import {artistsMatch, cleanArtist, normalize, runsPastEnd, SongFolder, songTier, splitArtists} from '../lib/matching.js';
 import {summarizeSidecar} from '../lib/songIndex.js';
-import {artistSongs, backOfTheLine, SongSet, takeTurns, worthAskingAgain, worthRebuilding} from '../lib/songOrder.js';
+import {artistSongs, backOfTheLine, builtRank, lineUp, placesIn, SongSet, worthAskingAgain, worthRebuilding, wouldAdd} from '../lib/songOrder.js';
 
 export const SONGS_PER_ARTIST = 50;
 const RECHECK_EVERY_MS = 7 * 24 * 3600 * 1000;
@@ -57,7 +57,7 @@ const uploadsOf = (uploads, artist) => {
 // Only the counts: the rest of an entry is a summary, and the song's real record must not lose to it.
 const timersOf = held => Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => ['not_before', 'lyric_tries', 'network_tries', 'crashes', 'deferred'].includes(k)));
 
-export const recordFor = (store, song, c = null) => store.find({artist: song.artist, title: song.title, album: '', lengthSec: song.duration ?? 0, artistKnown: true}, c);
+export const recordFor = (store, song, c = null) => store.find({artist: song.artist, title: song.title, album: '', lengthSec: song.duration ?? 0}, c);
 
 async function allSidecars(c, wanted = () => true) {
     const names = (await listNames(dataDir('tracks'), c)).filter(n => n.endsWith('.json') && wanted(n));
@@ -70,7 +70,7 @@ async function allSidecars(c, wanted = () => true) {
     return out;
 }
 
-const again = s => ({artist: s.artist, title: s.title, duration: s.duration, replaces: dataDir('tracks', s.file), ...(s.videos[0] ? {video: s.videos[0]} : {})});
+const again = s => ({artist: s.artist, title: s.title, duration: s.duration, lrclib: s.lrclib, replaces: dataDir('tracks', s.file), ...(s.videos[0] ? {video: s.videos[0]} : {})});
 
 // Which stages of a song by one of your artists need doing: the ones with no file.
 export function stagesDue(song, sampleIndex) {
@@ -87,14 +87,20 @@ export function stagesDue(song, sampleIndex) {
     return due;
 }
 
-// Your artists' prepared songs with something to do. missing: those without a part, words first. better: those lrclib now has better lyrics for than theirs were
-// made from.
+// Your artists' prepared songs with something to do. missing: those without a part, or with none that can be used, and parts says which. better: those that have
+// everything, but lrclib now has better lyrics than theirs were made from.
 async function unfinished(sidecars, store, c) {
-    const words = [], rest = [], waiting = [];
+    const missing = [], waiting = [];
     const sampleIndex = !!await readJson(dataDir('sample-index', 'manifest.json'), c);
     for (const s of sidecars) {
         const record = await recordFor(store, s, c);
         const better = !runsPastEnd(record) && worthRebuilding(s, record);
+        // Made from the wrong upload: all of it again, from one that's found by the listing's length.
+        if (s.wrongCut) {
+            const {video, ...song} = again(s);
+            missing.push({...song, duration: s.listed, recut: true, parts: wouldAdd(record), ...(better ? {record} : {})});
+            continue;
+        }
         // From before stages had their own folders: its stages are in its song file, so it's all of them or none. swell-split-stages.py moves them.
         if (s.inline) {
             if (better)
@@ -103,10 +109,12 @@ async function unfinished(sidecars, store, c) {
         }
         const due = stagesDue(s, sampleIndex);
         const redo = STAGES.filter(x => due.includes(x) || (better && x === 'words'));
+        // It had no lyrics, and now it can.
+        const parts = redo.filter(x => due.includes(x) || !builtRank(s));
         if (redo.length)
-            (!due.length ? waiting : redo.includes('words') ? words : rest).push({...again(s), redo, ...(better ? {record} : {})});
+            (parts.length ? missing : waiting).push({...again(s), redo, parts, ...(better ? {record} : {})});
     }
-    return {missing: [...words, ...rest], better: waiting};
+    return {missing, better: waiting};
 }
 
 const preparedAs = async (song, c) => {
@@ -121,7 +129,7 @@ const preparedAs = async (song, c) => {
 // for whoever holds the lock on requests.json to drop.
 // listed: the artists with a tab on the page. The worker has no use for the songs only the page shows, so without that it gets list and settled.
 export async function allSongs({artists, limit = SONGS_PER_ARTIST, onlySamples = false, store, listed = null}, c = null) {
-    const [requests, entries, uploads] = await Promise.all([readJson(dataDir('requests.json'), c), readJson(dataDir('failed.json'), c), readJson(cacheDir('uploads.json'), c)]);
+    const [requests, entries, uploads, plays] = await Promise.all([dataDir('requests.json'), dataDir('failed.json'), cacheDir('uploads.json'), dataDir('plays.json')].map(f => readJson(f, c)));
     const held = new SongSet((entries ?? []).filter(e => !e.job));
     const jobs = (entries ?? []).filter(e => e.job);
     const songs = [], known = new SongSet(), byFile = new Map(), list = [], stuck = [];
@@ -168,29 +176,44 @@ export async function allSongs({artists, limit = SONGS_PER_ARTIST, onlySamples =
         return found;
     };
     if (!onlySamples) {
-        // A part takes less time than a song, so songs that lack one come before the ones nobody started on.
         const names = [...artists, ...(await liveAsks()).map(a => a.tab)];
         const mine = names.length ? (await allSidecars(c)).filter(s => names.some(n => artistsMatch(s.artist, n))) : [];
         const {missing, better} = await unfinished(mine, store, c);
-        const redoAll = some => some.forEach(s => {
+        const redo = ({parts, lrclib, recut, ...s}) => {
             const entry = held.get(s);
-            (entry?.reason ? stuck : list).push({...s, ...timersOf(entry), ...(entry?.reason ? {failed: entry} : {})});
-        });
-        redoAll(missing);
+            // Nothing on YouTube at the right length. What it has will have to do until that's looked for again.
+            if (!recut || !resting(entry, s))
+                (entry?.reason ? stuck : list).push({...s, ...timersOf(entry), ...(entry?.reason ? {failed: entry} : {})});
+        };
         const lists = [];
         for (const artist of artists)
             lists.push(await lookUp(artist, limit));
+        const {places, find} = placesIn(lists);
+        const about = who => ({who, plays: Object.entries(plays ?? {}).reduce((n, [a, count]) => n + (artistsMatch(a, artists[who]) ? count : 0), 0)});
+        const artistOf = artists.map((_, who) => about(who));
+        const line = [];
+        for (const [song, place] of places) {
+            if (!song.why)
+                line.push({...artistOf[place.who], ...place, parts: wouldAdd(song.record, !searches.get(artists[place.who]).pending), song});
+        }
+        for (const s of missing) {
+            // A listing of its own that no list has goes after those that are on one.
+            const who = Math.max(0, artists.findIndex(a => artistsMatch(s.artist, a))), tier = songTier(s, artists[who] ?? s.artist);
+            const place = find(s) ?? (s.lrclib && find({...s.lrclib, duration: s.duration})) ?? {who, tier, nth: 1 + (lists[who] ?? []).filter(x => x.tier === tier).length};
+            line.push({...artistOf[place.who], ...place, parts: s.parts, redo: s});
+        }
+        for (const x of lineUp(line))
+            await (x.redo ? redo(x.redo) : add(x.song, true));
         // What's past one artist's limit may be in line for another.
-        const turns = takeTurns(lists);
-        for (const song of [...turns.filter(s => !s.why), ...turns.filter(s => s.why && listed)])
+        for (const song of listed ? lists.flat().filter(s => s.why) : [])
             await add(song, true);
-        redoAll(better);
+        better.forEach(redo);
     }
     const line = backOfTheLine(list);
     if (!listed)
         return {list: line, settled};
 
-    const [plays, played] = await Promise.all([readJson(dataDir('plays.json'), c), readJson(dataDir('played-songs.json'), c)]);
+    const played = await readJson(dataDir('played-songs.json'), c);
     for (const s of await allSidecars(c, file => !byFile.has(file)))
         await add({artist: s.artist, title: s.title, duration: s.duration, file: s.file, names: s.lrclib ? [s.lrclib] : []});
     for (const e of (entries ?? []).filter(x => !x.job && (x.reason || x.recheck_at)))

@@ -55,7 +55,7 @@ try {
             return GLib.SOURCE_REMOVE;
         });
         const [artist, title, duration] = args;
-        const record = await new LyricsService(client, store).lookupRecord({artist, title, album: '', lengthSec: parseFloat(duration) || 0, artistKnown: true}, c);
+        const record = await new LyricsService(client, store).lookupRecord({artist, title, album: '', lengthSec: parseFloat(duration) || 0}, c);
         GLib.source_remove(timer);
         print(JSON.stringify({record}));
     } else if (command === 'walk') {

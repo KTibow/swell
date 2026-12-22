@@ -3,7 +3,7 @@
 import {realAlbum, releaseKey} from './albumCatalog.js';
 import {normalize} from './matching.js';
 import {parseLrc, parseLyricsfile} from './lyricsModel.js';
-import {buildSidecarLines, sidecarLength} from './sidecarFormat.js';
+import {buildSidecarLines, fitsTrack, sidecarLength} from './sidecarFormat.js';
 
 const SAMPLE_WEAK_KEPT = 5, SAMPLE_KEPT = 30;
 const ALBUM_MIN_SONGS = 3;
@@ -62,6 +62,8 @@ export function summarizeSidecar(doc, file) {
         hasLyrics: typeof l.lyricsfile === 'string' || typeof l.lrc === 'string' || Array.isArray(l.lines),
         samples: doc.samples ?? null,
         inline: !!doc.inline,
+        // Made from audio that can't be played along with the listing it's for. Once the closest upload has been looked for, that's as good as it gets.
+        wrongCut: !m.youtube?.closest && !fitsTrack(doc, m.duration_s), listed: m.duration_s ?? 0,
     };
 }
 
@@ -326,7 +328,7 @@ function partsDetail(song, _) {
     if (!song.redo && song.place === undefined && !song.failed)
         return '';
     const names = {words: song.sidecar.hasLyrics ? _('better lyrics') : _('lyrics'), analysis: _('visual'), beats: _('beats'), samples: _('samples')};
-    const parts = (song.redo ?? ['words']).map(x => names[x]).join(', ');
+    const parts = song.sidecar.wrongCut && !song.redo ? _('a closer upload') : (song.redo ?? ['words']).map(x => names[x]).join(', ');
     if (song.working !== null)
         return fill(_('Preparing its %s'), parts) + (song.working ? ` (${song.working})` : '');
     if (song.failed)

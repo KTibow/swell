@@ -83,7 +83,7 @@ const age = async (artist, title, ms) => {
     const path = notePath(artist, title);
     await writeJson(path, {...await readJson(path), at: Date.now() - ms});
 };
-const listen = (title, artist, lengthSec = 200) => ({artist, title, album: '', lengthSec, artistKnown: true});
+const listen = (title, artist, lengthSec = 200) => ({artist, title, album: '', lengthSec});
 
 // What the open page shows, through the same reader and the same helper process.
 const page = new SongIndexData(settings);
@@ -285,7 +285,7 @@ async function tiesAgree() {
     for (const id of [9003, 9001, 9002])
         await store.putRecord(rec(id, 'Even', 'Steven', `Edition ${id}`));
     await writeJson(dataDir('played-songs.json'), {x: {artist: 'Even', title: 'Steven', length: 200}});
-    const track = {artist: 'Even', title: 'Steven', album: '', lengthSec: 200, artistKnown: true};
+    const track = {artist: 'Even', title: 'Steven', album: '', lengthSec: 200};
     const row = (await page.load()).songs.find(a => a.artist === 'Even');
     check('ties: the card and the page name the same record', (await store.find(track)).id === 9001 && row?.listing?.id === 9001, `${row?.listing?.id}`);
 }

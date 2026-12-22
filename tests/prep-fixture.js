@@ -6,7 +6,7 @@ import {normalize} from '../src/lib/matching.js';
 const [what, name, json] = ARGV;
 const file = `${sha256(normalize(name))}.json`;
 if (what === 'catalog') {
-    await writeJson(cacheDir('albums', file), {at: Date.now(), artist: name, partial: false, videosPending: false, releases: JSON.parse(json)});
+    await writeJson(cacheDir('albums', file), {at: Date.now(), artist: name, ranked: true, partial: false, videosPending: false, releases: JSON.parse(json)});
 } else {
     const store = new LyricsStore();
     const songs = [];

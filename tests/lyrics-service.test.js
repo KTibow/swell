@@ -81,7 +81,7 @@ const loop = new GLib.MainLoop(null, false);
         const m2 = await fetch(new LyricsService(client2, new LyricsStore()), track('Exact', 'Band', 200));
         eq('repeat play: cached', [m2.kind, client2.calls.length], ['synced', 0]);
     }
-    // 3. #192: a failed request must not trigger the title-only fallback, or cache a miss
+    // 3. #192: a failed request isn't an answer, and isn't cached as a miss
     {
         let phase = 'failing';
         const client = new FakeClient(path => {
@@ -97,7 +97,6 @@ const loop = new GLib.MainLoop(null, false);
             r();
             return GLib.SOURCE_REMOVE;
         }));
-        eq('failure: never a title-only search', client.calls.some(c => !c.includes('artist_name') && !c.includes('"q"')), false);
         eq('failure: nothing resolved yet', svc.flight !== null, true);
         phase = 'ok';
         const m = await p;
@@ -109,22 +108,15 @@ const loop = new GLib.MainLoop(null, false);
         const svc = new LyricsService(client, new LyricsStore());
         const r = await fetch(svc, track('Always Failing', 'Nobody', 100, {url: 'https://youtube.com/x'}), 700);
         eq('all failing: never answers', r.timedOut, true);
-        eq('all failing: never reaches title-only', client.calls.some(c => !c.includes('artist_name') && !c.includes('"q"')), false);
         svc.cancel();
     }
-    // 5. Artist lookups definitively empty -> title-only runs, strict, and shows nothing for a near miss
+    // 5. Another artist's song of the same name and length is nothing, and the search for a channel's upload names the artist
     {
-        const client = new FakeClient((path, params) => {
-            if (path === '/get')
-                return {kind: 'notfound'};
-            if (!params.artist_name)
-                return {kind: 'ok', json: [rec('Repeat', 'Augxst', 128)]};
-            return {kind: 'ok', json: []};
-        });
+        const client = new FakeClient((path, params) => (path === '/get' ? {kind: 'notfound'} : {kind: 'ok', json: params.artist_name ? [] : [rec('Repeat', 'Augxst', 138)]}));
         const svc = new LyricsService(client, new LyricsStore());
         const m = await fetch(svc, track('repeat', 'kiyosumi', 138, {url: 'https://youtube.com/x'}));
-        eq('#192 near miss shows nothing', m.kind, 'none');
-        eq('#192 title-only was asked', client.calls.some(c => c.startsWith('/search') && !c.includes('artist_name')), true);
+        eq('#192 a stranger\'s song shows nothing', m.kind, 'none');
+        eq('#192 every search says who it\'s by', client.calls.every(c => c.includes('kiyosumi')), true);
         // Negative cache: no network second time
         const client2 = new FakeClient(() => {
             throw new Error('negative cache ignored');
@@ -132,13 +124,12 @@ const loop = new GLib.MainLoop(null, false);
         const m2 = await fetch(new LyricsService(client2, new LyricsStore()), track('repeat', 'kiyosumi', 138, {url: 'https://youtube.com/x'}));
         eq('negative cache: instant', [m2.kind, client2.calls.length], ['none', 0]);
     }
-    // 6. A library file with a real artist tag never does a title-only search
+    // 6. A library file that lrclib doesn't have
     {
         const client = new FakeClient(path => (path === '/get' ? {kind: 'notfound'} : {kind: 'ok', json: []}));
         const svc = new LyricsService(client, new LyricsStore());
         const m = await fetch(svc, track('Obscure', 'Real Artist', 200, {album: 'Album', url: 'file:///x.flac'}));
         eq('library miss: none', m.kind, 'none');
-        eq('library miss: no title-only', client.calls.some(c => !c.includes('artist_name')), false);
     }
     // 7. Single flight and cancellation
     {
@@ -267,7 +258,7 @@ const loop = new GLib.MainLoop(null, false);
             eq('swr: word-synced record in hand, no request', again.calls.length, 0);
             await store.noteAsked(track('Gone', 'Cloud', 265), {none: true});
             const miss = new FakeClient(() => ({kind: 'ok', json: word}));
-            eq('swr: a remembered miss stands', [await new Svc(miss, store).revalidate(track('Gone', 'Cloud', 265, {artistKnown: true}), {path: p2}, null), miss.calls.length], [null, 0]);
+            eq('swr: a remembered miss stands', [await new Svc(miss, store).revalidate(track('Gone', 'Cloud', 265), {path: p2}, null), miss.calls.length], [null, 0]);
         }
         eq('stages: index read skips analysis', (await readSidecar(path, null, {analysis: false})).analysis, undefined);
         const {clearStage, dropOldStages, folderSize, hasStage, usagePaths} = await import('../src/core/stages.js');

@@ -145,10 +145,7 @@ async function negatives() {
     check('prep: its own miss', fromPy.out.trim() === 'null', fromPy.err);
     before = requests();
     rec = await service.lookupRecord(track('Prep Miss', 'Gone'), null);
-    check('extension: shares prep\'s miss, and only asks by title alone, which prep doesn\'t', rec === null && requests() === before + 1);
-    before = requests();
-    await service.lookupRecord(track('Prep Miss', 'Gone'), null);
-    check('extension: once', requests() === before);
+    check('extension: shares prep\'s miss, no request', rec === null && requests() === before);
 
     // The existing rule: a miss lasts 3 days.
     ageMiss('Prep Miss', 'Gone', 2.9);
@@ -390,7 +387,7 @@ async function refresh() {
 
     // The catalog, on the same rhythm, with the stores stood in for.
     const catalogPath = cacheDir('albums', `${sha256(normalize('Weekly'))}.json`);
-    write(catalogPath, JSON.stringify({at: Date.now(), artist: 'Weekly', releases: []}));
+    write(catalogPath, JSON.stringify({at: Date.now(), artist: 'Weekly', ranked: true, releases: []}));
     let asked = 0;
     const catalogs = new AlbumCatalogs(() => {});
     catalogs._deezer = async () => {
@@ -406,6 +403,9 @@ async function refresh() {
     age(catalogPath, 'at', 9);
     await catalogs.releases('Weekly');
     check('catalog: a week or so on, it asks', asked === 1);
+    write(catalogPath, JSON.stringify({at: Date.now(), artist: 'Weekly', releases: []}));
+    await catalogs.releases('Weekly');
+    check('catalog: one from before it kept how popular a track is gets asked for again', asked === 2);
     catalogs.destroy();
     const {nameFraction} = await import('../src/core/io.js');
     check('catalog: artists come due on different days', new Set(['a', 'b', 'c', 'd'].map(nameFraction)).size === 4 && ['a', 'b', 'c', 'd'].every(n => nameFraction(n) >= 0 && nameFraction(n) < 1));

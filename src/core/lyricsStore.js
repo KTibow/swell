@@ -10,7 +10,7 @@
 // always beats the note, so saving one is all it takes to put a wrong answer right. Failed requests are never written here.
 import {cacheDir, listNames, readJson, sha256, writeJson} from './io.js';
 import {
-    candidatesFor, cleanTitle, credits, DURATION_TOLERANCE, isSong, normalize, rankFits, runsPastEnd, songAliases, songTitle, TITLE_ONLY_TOLERANCE, trackIdentity,
+    candidatesFor, cleanTitle, credits, DURATION_TOLERANCE, isSong, namings, normalize, rankFits, runsPastEnd, songAliases, songTitle, trackIdentity,
 } from '../lib/matching.js';
 
 const ASKED = 'asked.json';
@@ -58,23 +58,13 @@ export class LyricsStore {
         }, cancellable);
 
         // One file per record and credit: another process saving another record for this song can't overwrite it, and any credit finds it.
-        await this._linkRecord(rec.artistName, rec.trackName, rec, blob, cancellable);
-        return blob;
-    }
-
-    _linkRecord(artist, title, rec, blob, cancellable, extra = {}) {
         const entry = {
             id: rec.id, artist: rec.artistName, title: rec.trackName, album: rec.albumName, duration: rec.duration, blob,
-            word: !!rec.hasWordSync, synced: !!rec.syncedLyrics, plain: !!rec.plainLyrics, instrumental: !!rec.instrumental, ...extra,
+            word: !!rec.hasWordSync, synced: !!rec.syncedLyrics, plain: !!rec.plainLyrics, instrumental: !!rec.instrumental,
         };
-        return Promise.all(songAliases(artist, title).map(key => writeJson(cacheDir('idx', sha256(key), `${entry.id}.json`), entry, cancellable)));
-    }
-
-    // A record that only the title and length point to, for a player that names a channel and not an artist. It's kept under what the player called it,
-    // marked, so it never passes for that artist's own song.
-    async putGuess(track, rec, cancellable = null) {
-        const blob = await this.putRecord(rec, cancellable);
-        await this._linkRecord(track.artist, track.title, rec, blob, cancellable, {guess: true});
+        const aliases = new Set(namings(rec).flatMap(n => songAliases(n.artist, n.title)));
+        await Promise.all([...aliases].map(key => writeJson(cacheDir('idx', sha256(key), `${entry.id}.json`), entry, cancellable)));
+        return blob;
     }
 
     async _folder(dir, cancellable) {
@@ -91,10 +81,11 @@ export class LyricsStore {
         for (const dir of new Set([sha256(trackIdentity(artist, title)), ...songAliases(artist, title).map(sha256)])) {
             for (const [name, e] of this.folders?.get(dir) ?? await this._folder(dir, cancellable)) {
                 // An entry from before they had names is filed under the right ones, so it's this song.
-                if (e?.blob && !out.has(name))
+                // Guesses by title alone, from when there were those, don't count.
+                if (e?.blob && !e.guess && !out.has(name))
                     out.set(name, {
                         id: e.id, artistName: e.artist ?? artist, trackName: e.title ?? title, albumName: e.album ?? null, duration: e.duration, blob: e.blob,
-                        hasWordSync: e.word, syncedLyrics: e.synced, plainLyrics: e.plain, instrumental: e.instrumental, guess: !!e.guess,
+                        hasWordSync: e.word, syncedLyrics: e.synced, plainLyrics: e.plain, instrumental: e.instrumental,
                     });
             }
         }
@@ -106,7 +97,7 @@ export class LyricsStore {
     // and length in it may be another listing's, and the entry's own go over them.
     async _firstWhole(listings, cancellable) {
         let first = null;
-        for (const {blob, guess, hasWordSync, syncedLyrics, plainLyrics, instrumental, ...names} of listings) {
+        for (const {blob, hasWordSync, syncedLyrics, plainLyrics, instrumental, ...names} of listings) {
             const held = await this.readBlob(blob, cancellable);
             if (!held)
                 continue;
@@ -120,18 +111,13 @@ export class LyricsStore {
 
     // The best record held for a track, or null. This is the answer everything gives.
     async find(track, cancellable = null) {
-        const {lookups, titleOnly} = candidatesFor(track);
-        for (const want of lookups) {
-            const own = (await this._listings(want.artist, want.title, cancellable)).filter(l => !l.guess && isSong(l, want));
+        for (const want of candidatesFor(track).lookups) {
+            const own = (await this._listings(want.artist, want.title, cancellable)).filter(l => isSong(l, want));
             const rec = await this._firstWhole(rankFits(own, track.lengthSec), cancellable);
             if (rec)
                 return rec;
         }
-        // Told who it's by, another artist's song of that name is just wrong.
-        if (track.artistKnown || !titleOnly.length)
-            return null;
-        const guesses = (await this._listings(track.artist, track.title, cancellable)).filter(l => l.guess && Math.abs(l.duration - track.lengthSec) <= TITLE_ONLY_TOLERANCE);
-        return this._firstWhole(rankFits(guesses, track.lengthSec), cancellable);
+        return null;
     }
 
     // The same for songs that aren't playing, and how it's known: each {song, record, fits, asked, doubted}. A record that doesn't fit is lrclib's
@@ -141,10 +127,10 @@ export class LyricsStore {
         const out = [], wrongAt = new Map();
         for (const song of songs) {
             const asked = await this.asked(song, cancellable);
-            let record = await this.find({artist: song.artist, title: song.title, album: '', lengthSec: song.duration ?? 0, artistKnown: true}, cancellable);
+            let record = await this.find({artist: song.artist, title: song.title, album: '', lengthSec: song.duration ?? 0}, cancellable);
             const fits = !!record;
             if (!record) {
-                const others = (await this._listings(song.artist, song.title, cancellable)).filter(l => !l.guess && (l.duration ?? 0) >= 30)
+                const others = (await this._listings(song.artist, song.title, cancellable)).filter(l => (l.duration ?? 0) >= 30)
                     .sort((a, b) => Math.abs(a.duration - song.duration) - Math.abs(b.duration - song.duration));
                 record = await this._firstWhole(others.slice(0, 1), cancellable);
             }

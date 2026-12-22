@@ -85,7 +85,8 @@ export class AlbumCatalogs {
         const held = await readJson(catalogPath(name));
         // Whoever was adding video IDs was stopped partway: this other process's work, or a closed window. Ask again rather than go without for a week.
         const stuck = held?.videosPending && Date.now() - held.at > VIDEOS_STUCK_MS;
-        if (held && !stuck && Date.now() - held.at < (held.partial ? PARTIAL_FRESH_MS : FRESH_MS * (0.75 + nameFraction(key) / 2))) {
+        // One from before popularity was kept has none to put its songs in order by.
+        if (held?.ranked && !stuck && Date.now() - held.at < (held.partial ? PARTIAL_FRESH_MS : FRESH_MS * (0.75 + nameFraction(key) / 2))) {
             // Only once per opening of the window, or the next redraw would queue it again.
             this.state.set(key, 'known');
             return;
@@ -98,7 +99,7 @@ export class AlbumCatalogs {
         const answered = lists.filter(Boolean);
         if (answered.length) {
             const releases = mergeReleases(answered);
-            const doc = {at: Date.now(), artist: name, partial: answered.length < lists.length, videosPending: true, releases};
+            const doc = {at: Date.now(), artist: name, ranked: true, partial: answered.length < lists.length, videosPending: true, releases};
             // The albums show as soon as they're known, and video IDs fill in behind them, with the flag on disk so any window can see it's still going.
             await writeJson(catalogPath(name), doc);
             this.state.set(key, 'known');

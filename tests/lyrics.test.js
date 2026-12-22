@@ -1,6 +1,6 @@
 // gjs -m tests/lyrics.test.js  — parsers and strict matching, no network.
 import {linePace, lineMarkup, parseLrc, plainLetters, unmixScripts, parseLyricsfile, parseYamlSubset, runsOf, lineIndexAt} from '../src/lib/lyricsModel.js';
-import {SongFolder, songAliases, songTier, songTitle, titlesMatch, acceptExact, candidatesFor, cleanArtist, cleanTitle, normalize, pickTitleOnly, pickWithArtist} from '../src/lib/matching.js';
+import {SongFolder, songAliases, songTier, songTitle, titlesMatch, acceptExact, candidatesFor, cleanArtist, cleanTitle, isSong, normalize, pickWithArtist} from '../src/lib/matching.js';
 
 let failed = 0, passed = 0;
 const eq = (name, got, want) => {
@@ -202,24 +202,21 @@ eq('channel + "Artist - Title"', cyt.lookups[0], {artist: 'Madeon', title: 'Shel
 const cself = candidatesFor({artist: 'Madeon', title: 'Madeon - Shelter (Official Video)', album: '', url: ''});
 eq('artist prefix in title', cself.lookups[0], {artist: 'Madeon', title: 'Shelter'});
 const clib = candidatesFor({artist: 'Madeon', title: 'Shelter', album: 'Good Faith', url: 'file:///music/shelter.flac'});
-eq('library file: no title-only', clib.titleOnly, []);
 eq('library file: one lookup', clib.lookups, [{artist: 'Madeon', title: 'Shelter'}]);
 const crem = candidatesFor({artist: 'X', title: 'Song - Remastered 2011', album: 'A', url: ''});
 eq('remaster variant', crem.lookups.map(c => c.title), ['Song - Remastered 2011', 'Song']);
 eq('normalize unicode', normalize('Ｓｏｎｇ  ’s!'), "song s");
 eq('normalize keeps non-latin', normalize('夜明けの街'), '夜明けの街');
 
-// ---- #192, the issue's own table ----------------------------------------------------------------------------------------
+// ---- who a listing is by ------------------------------------------------------------------------------------------------
 const rec = (trackName, artistName, duration, extra = {}) => ({trackName, artistName, duration, instrumental: false, syncedLyrics: `[00:01.00]${trackName} by ${artistName}`, ...extra});
-eq('#192 "repeat" 138 s vs Augxst "Repeat" 128 s', pickTitleOnly([rec('Repeat', 'Augxst', 128)], 'repeat', 138), null);
-eq('#192 "forever." vs "indigo forever"', pickTitleOnly([rec('indigo forever', 'indigo forever', 152)], 'forever. (Remix)', 136), null);
-eq('#192 "Shake Shake" vs "Shake Shake Shake"', pickTitleOnly([rec('Shake Shake Shake', 'Jackie Wilson', 130.7)], 'Shake Shake', 136), null);
-eq('#192 "!renascence!" vs 4 s "Renascence"', pickTitleOnly([rec('Renascence', 'The Pretty Wild', 4)], '!renascence!', 113), null);
-eq('title-only accepts a real match', pickTitleOnly([rec('Shelter', 'Madeon', 200)], 'Shelter', 201)?.artistName, 'Madeon');
-eq('title-only without duration refuses', pickTitleOnly([rec('Shelter', 'Madeon', 200)], 'Shelter', 0), null);
-const a = rec('Home', 'One', 200), b = rec('Home', 'Two', 201, {syncedLyrics: '[00:01.00]different words'});
-eq('ambiguous title-only shows nothing', pickTitleOnly([a, b], 'Home', 200), null);
-eq('title-only duration edge', pickTitleOnly([rec('Song', 'X', 202.1)], 'Song', 200), null);
+eq('#192: a title and a length don\'t say whose song it is', pickWithArtist([rec('Repeat', 'Augxst', 138)], {artist: 'kiyosumi', title: 'repeat'}, 138), null);
+const move = {artist: 'LIZOT', title: 'On The Move'};
+eq('a channel\'s upload with the artist in the title', pickWithArtist([rec('LIZOT - On The Move (feat. PRISKA)', 'Diversity', 139)], move, 139)?.artistName, 'Diversity');
+eq('and by any of the artists in it', isSong(rec('Defqwop & Strix - Heart Afire', 'Diversity', 239), {artist: 'Strix', title: 'Heart Afire'}), true);
+eq('a channel\'s upload: the length still counts', pickWithArtist([rec('LIZOT - On The Move', 'Diversity', 150)], move, 139), null);
+eq('a channel\'s upload of a remix is a remix', isSong(rec('LIZOT - On The Move (Nightcore Remix)', 'Diversity', 139), move), false);
+eq('a channel\'s upload of someone else\'s', isSong(rec('Kygo - On The Move', 'Diversity', 139), move), false);
 
 // ---- #198: wrong version of the song ------------------------------------------------------------------------------------
 const want = {artist: 'Ninajirachi', title: 'iPod Touch (Madeon Remix)'};

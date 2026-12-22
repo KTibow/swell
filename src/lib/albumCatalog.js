@@ -30,7 +30,7 @@ const year = date => parseInt(String(date ?? '').slice(0, 4), 10) || null;
 export function deezerReleases(albums, tracksById) {
     return albums.filter(a => RANK[a.record_type] && tracksById[a.id]?.length).map(a => ({
         title: a.title, type: a.record_type, year: year(a.release_date),
-        tracks: tracksById[a.id].map(t => ({n: t.track_position ?? 0, disc: t.disk_number ?? 1, title: t.title, duration: t.duration ?? 0})),
+        tracks: tracksById[a.id].map(t => ({n: t.track_position ?? 0, disc: t.disk_number ?? 1, title: t.title, duration: t.duration ?? 0, ...(t.rank ? {rank: t.rank} : {})})),
     }));
 }
 
@@ -54,6 +54,16 @@ export function itunesReleases(results, artist) {
     });
 }
 
+// How popular each track is, by its name. Only Deezer says, so its numbers go on Apple's listing of the same release too.
+const ranksOf = (tracks, artist) => {
+    const ranks = new Map();
+    for (const t of tracks) {
+        for (const k of t.rank ? trackKeys(t.title, artist) : [])
+            ranks.set(k, Math.max(t.rank, ranks.get(k) ?? 0));
+    }
+    return t => Math.max(0, ...trackKeys(t.title, artist).map(k => ranks.get(k) ?? 0));
+};
+
 // One entry per release: the fuller listing, its highest type, its earliest year.
 export function mergeReleases(lists) {
     const out = new Map();
@@ -64,8 +74,9 @@ export function mergeReleases(lists) {
             out.set(key, {...r, title: shownTitle(r.title)});
             continue;
         }
-        if (r.tracks.length > held.tracks.length)
-            held.tracks = r.tracks;
+        const [fuller, other] = r.tracks.length > held.tracks.length ? [r, held] : [held, r];
+        const rankOf = ranksOf(other.tracks, '');
+        held.tracks = fuller.tracks.map(t => (t.rank || !rankOf(t) ? t : {...t, rank: rankOf(t)}));
         if (RANK[r.type] > RANK[held.type])
             held.type = r.type;
         held.year = Math.min(held.year ?? Infinity, r.year ?? Infinity);
@@ -80,6 +91,8 @@ export function placeTracks(releases, artist) {
     const order = [...releases].sort((a, b) => RANK[b.type] - RANK[a.type] || b.tracks.length - a.tracks.length || (a.year ?? 9999) - (b.year ?? 9999));
     const seen = new Set();
     const placed = [];
+    // The single of an album's song is often what people play, and it's the same song.
+    const rankOf = ranksOf(releases.flatMap(r => r.tracks), artist);
     for (const r of order) {
         const tracks = [];
         for (const t of [...r.tracks].sort((a, b) => a.disc - b.disc || a.n - b.n)) {
@@ -87,7 +100,7 @@ export function placeTracks(releases, artist) {
             if (keys.some(k => seen.has(k)))
                 continue;
             keys.forEach(k => seen.add(k));
-            tracks.push({...t, keys});
+            tracks.push({...t, keys, rank: rankOf(t)});
         }
         if (tracks.length)
             placed.push({name: r.title, type: r.type, year: r.year, tracks});
@@ -136,7 +149,7 @@ export function addVideos(release, tracks, artist) {
 // A listed artist's discography, as songs for prep, in order: this is what they get prepared from, and lrclib only adds lyrics and whatever the stores don't have.
 export function catalogTracks(releases, artist) {
     return placeTracks(releases, artist).flatMap(r => r.tracks.map(t => ({
-        artist, title: t.title, duration: t.duration, album: r.name, release: {name: r.name, kind: r.type, year: r.year}, tier: songTier({title: t.title, artist}, artist),
+        artist, title: t.title, duration: t.duration, album: r.name, release: {name: r.name, kind: r.type, year: r.year}, tier: songTier({title: t.title, artist}, artist), rank: t.rank,
         ...(t.video ? {video: t.video} : {}),
     })));
 }

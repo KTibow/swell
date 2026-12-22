@@ -6,7 +6,7 @@ import {lyricPrint, sameLyrics, songAliases, tailKeys, tailProbes, trackIdentity
 import {parseLrc, parseLyricsfile} from '../lib/lyricsModel.js';
 import {openTracks} from '../lib/tracks.js';
 import {STAGES, stagePath} from './stages.js';
-import {buildSidecarLines, SAME_CUT_TOLERANCE_S, SAME_UPLOAD_TOLERANCE_S, sidecarLength, validateSidecar} from '../lib/sidecarFormat.js';
+import {buildSidecarLines, fitsTrack, SAME_CUT_TOLERANCE_S, SAME_UPLOAD_TOLERANCE_S, sidecarLength, validateSidecar} from '../lib/sidecarFormat.js';
 
 // One song's file and its stages, as one document. A stage that was cleared is just missing. Beats are only prep's. analysis: the background, which is most
 // of the size, and only playing needs it.
@@ -107,12 +107,12 @@ async function locate(artist, title, lengthSec, url, cancellable) {
     const direct = sidecarPath(artist, title);
     const doc = await readJson(direct, cancellable);
     const id = videoId(url);
-    if (doc && validateSidecar(doc, lengthSec, SAME_CUT_TOLERANCE_S))
+    if (doc && fitsTrack(doc, lengthSec))
         return {path: direct, how: 'name'};
     const steps = [['id', id ? [videoKey(id)] : []], ['alias', songAliases(artist, title)], ['tail', tailProbes(artist, title)]];
     for (const [how, keys] of steps) {
         for (const key of keys) {
-            const accepts = how === 'id' ? x => madeFrom(x, id) && validateSidecar(x, lengthSec, SAME_UPLOAD_TOLERANCE_S) : x => validateSidecar(x, lengthSec, SAME_CUT_TOLERANCE_S);
+            const accepts = how === 'id' ? x => madeFrom(x, id) && validateSidecar(x, lengthSec, SAME_UPLOAD_TOLERANCE_S) : x => fitsTrack(x, lengthSec);
             const path = await probe(key, accepts, cancellable);
             if (path)
                 return {path, how};
@@ -194,7 +194,7 @@ export async function adoptWordSync(path, record, cancellable = null) {
 
 async function openSidecar(track, {path, how}, cancellable) {
     const doc = await readSidecar(path, cancellable);
-    if (!doc || !validateSidecar(doc, track.lengthSec, how === 'id' ? SAME_UPLOAD_TOLERANCE_S : SAME_CUT_TOLERANCE_S))
+    if (!doc || !(how === 'id' ? validateSidecar(doc, track.lengthSec, SAME_UPLOAD_TOLERANCE_S) : fitsTrack(doc, track.lengthSec)))
         return null;
     await remember(track, path, how, cancellable);
     const out = {path, origin: doc.made_by?.origin ?? null, lines: null, instrumental: doc.lyrics?.instrumental === true, tracks: null};

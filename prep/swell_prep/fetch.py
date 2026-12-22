@@ -23,6 +23,8 @@ VERSION = re.compile(r"\b(remix|remake|rmx|live|commentary|mix|edit|bootleg|flip
                      r"slowed|sped up|nightcore|cover|karaoke|demo|version|paused|reprise)\b", re.I)
 SPLIT = re.compile(r"\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b|/|;|\+)\s*", re.I)
 DURATION_TOLERANCE = 2
+# Further off than this and Swell doesn't play a song along with it. SAME_CUT_TOLERANCE_S in src/lib/sidecarFormat.js.
+SAME_CUT = 1
 # With no length to go on, anything song-length: not a 10-hour loop, nor a whole album in one upload.
 SONG_LENGTH = (30, 1800)
 # Between full looks at one video each, which is what YouTube's own pages would do.
@@ -268,11 +270,12 @@ def _score(title, duration, e):
 def _unbeatable(score, duration):
     """An art track of this title at this length: nothing further down a search would be preferred."""
     topic, named, off = score
-    return topic and named and (not duration or off >= -1)
+    return topic and named and (not duration or off >= -SAME_CUT)
 
 
-def find(artist, title, duration):
-    """The best matching upload, or raises NoUpload, or SearchEmpty when nothing usable came back at all."""
+def find(artist, title, duration, named=None):
+    """The best matching upload, or raises NoUpload, or SearchEmpty when nothing usable came back at all. named: one that's known to fit, to
+    be beaten."""
     q = f"{artist} {title}"
     trace = Trace(f'Searched YouTube for "{q}", ' + (f"{duration:.0f} s" if duration else "length unknown"))
     best, closest, seen, untimed = None, None, set(), []
@@ -303,6 +306,7 @@ def find(artist, title, duration):
         if best is None or score > best[0]:
             best = (score, e)
 
+    consider(named)
     for e in _search(q, trace, title):
         consider(e)
         if best and _unbeatable(best[0], duration):
@@ -315,29 +319,30 @@ def find(artist, title, duration):
         if not timed:
             raise SearchEmpty("YouTube's search came back with nothing usable", trace.text())
         raise NoUpload("no matching audio", trace.text(), closest)
-    return best[1]
+    return {**best[1], "closest": True}
 
 
 def identity(entry):
     """What YouTube calls this song, for a sidecar. Only the ID that was downloaded: another search hit can be the wrong song, and an ID outranks names."""
     out = {"ids": [entry["id"]]}
-    for k in ("track", "album", "channel", "artists"):
+    for k in ("track", "album", "channel", "artists", "closest"):
         if entry.get(k):
             out[k] = entry[k]
     return out
 
 
 def find_known(video, artist, title, duration):
-    """The upload a catalog, a search or the player named for this track, if it really fits: one request instead of a search. Otherwise a normal search."""
+    """The upload a catalog, a search or the player named for this track, if it really fits: one request instead of a search. Otherwise a normal search,
+    which it's still in if it's only a little off: a video with a longer end has the right name and the wrong length."""
     trace = Trace(f"Looked at {video}, the upload this song's listing named")
     e = _video(video, trace)
     why = why_not(artist, title, duration, e) if e else "gone"
-    if not why:
+    if not why and (not duration or abs(e["duration"] - duration) <= SAME_CUT):
         return e
     if e:
-        trace.add(f"  {label(e)}: {why}")
+        trace.add(f"  {label(e)}: {why or 'fits, but there may be a closer one'}")
     try:
-        return find(artist, title, duration)
+        return find(artist, title, duration, None if why else e)
     except (NoMatch, YtdlpFailed) as x:
         x.detail = f"{trace.text(400)}\n{x.detail}"
         raise

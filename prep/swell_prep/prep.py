@@ -395,6 +395,7 @@ def _write_sidecar(path, doc, only=None):
         with open(path) as f:
             song = json.load(f)
         song["match"]["lrclib"] = doc["match"]["lrclib"]
+        song["made_by"] = {**song.get("made_by", {}), **{k: made_by[k] for k in ("offset", "placed") if k in made_by}}
         _write_json(path, song)
 
 
