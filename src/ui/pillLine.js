@@ -29,6 +29,11 @@ class PillLine extends St.DrawingArea {
             this._placeBase();
             this.queue_repaint();
         });
+        // Laid out for one monitor's scale: a line standing still would stay blurry on a sharper one.
+        this.connect('resource-scale-changed', () => {
+            if (this.markup && this.scale !== this.rs)
+                this.setMarkup(this.markup, true);
+        });
     }
 
     get scale() {
@@ -55,6 +60,7 @@ class PillLine extends St.DrawingArea {
     // rise makes the line taller, so the baseline is kept from the line at rest, not centred again).
     setMarkup(markup, fresh) {
         const rs = this.scale;
+        this.markup = markup;
         this.lay = this._layout(markup, rs);
         const ext = this.lay.get_extents()[1];
         this.textW = ext.width / Pango.SCALE / rs;

@@ -149,12 +149,18 @@ export class PillUI {
         this.lyricsView.reduced = this.slider.reduced = this.reduced;
         this._on(Main.layoutManager, 'monitors-changed', () => this._syncGeometry());
         // The slot's own allocation doesn't change when the box holding it moves, say when an indicator appears,
-        // so follow every ancestor up to the panel.
+        // so follow every ancestor up to the panel's box, which is what moves when the panel changes monitors.
         for (let a = this.slot; a; a = a.get_parent()) {
             this._on(a, 'notify::allocation', () => this._syncGeometry());
-            if (a === Main.panel)
+            if (a === Main.layoutManager.panelBox)
                 break;
         }
+        // On a monitor with another scale, the background's effect would go on using the texture it made for the old one,
+        // drawn too big or too small: repainting only the effect doesn't make a new one, redrawing the actor does.
+        this._on(this.bg, 'resource-scale-changed', () => {
+            this.bg.queue_redraw();
+            this._syncGeometry();
+        });
         this._on(this.chrome, 'notify::visible', () => this.h.onVisibilityChanged?.(this.chrome.visible));
         this._on(global.display, 'accelerator-activated', (d, action) => {
             if (action === this.escAction && this.escAction)
