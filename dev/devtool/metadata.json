@@ -1,0 +1,1 @@
+{"uuid":"swell-devtool@kendell.dev","name":"swell devtool (test rig only)","description":"Turns on unsafe mode so the test rig can use Shell.Eval and the Screenshot D-Bus API. Never install this in a real session.","shell-version":["48","49","50"]}

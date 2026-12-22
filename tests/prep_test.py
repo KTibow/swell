@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""PYTHON tests/prep_test.py, a Python with numpy — no models needed: upload matching, text and forced alignment, the Redux build, samples."""
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "prep"))
+try:
+    import numpy  # noqa
+except ImportError:
+    sys.exit(f"FAILED: tests/prep_test.py needs numpy and {sys.executable} doesn't have it. Use a Python that does: make test PREP_PYTHON=/path/to/python")
+from swell_prep import align, fetch
+import tempfile, types
+fails = 0
+def eq(name, got, want):
+    global fails
+    if got != want:
+        fails += 1
+        print(f"FAIL {name}: {got!r} != {want!r}")
+up = lambda **k: dict({"duration": 217, "title": "Disphing - incentive", "channel": "Disphing"}, **k)
+eq("match", fetch.matches("Disphing", "incentive", 217, up()), True)
+eq("duration", fetch.matches("Disphing", "incentive", 217, up(duration=193)), False)
+eq("artist", fetch.matches("Disphing", "incentive", 217, up(title="incentive", channel="Other")), False)
+eq("remix upload", fetch.matches("Disphing", "incentive", 217, up(title="Disphing - incentive (Remix)")), False)
+eq("live upload", fetch.matches("Disphing", "incentive", 217, up(title="Disphing - incentive live at home")), False)
+eq("karaoke", fetch.matches("Disphing", "incentive", 217, up(title="incentive karaoke Disphing")), False)
+eq("wanted remix", fetch.matches("Disphing", "incentive (Remix)", 217, up(title="Disphing - incentive (Remix)")), True)
+eq("topic artists field", fetch.matches("Tanger", "forever.", 136, {"duration": 136, "title": "forever.", "channel": "Release - Topic", "artists": ["Tanger"]}), True)
+heard = [dict(word=w, start=i * 0.5, end=i * 0.5 + 0.4) for i, w in enumerate("hello there world this is a test".split())]
+ls, st = align.align_words([{"text": "Hello there, world", "t": 0, "end": 1.4}, {"text": "this is the test", "t": 1.5, "end": 3.4}], heard)
+eq("matched words", st["matched"], 6)
+eq("first word time", ls[0]["words"][0]["t"], 0.0)
+eq("spacing kept", "".join(w["text"] for w in ls[0]["words"]), "Hello there, world")
+eq("unheard word placed between", ls[1]["words"][2]["placed"], True)
+eq("monotonic", all(a["t"] <= b["t"] for l in ls for a, b in zip(l["words"], l["words"][1:])), True)
+# a repeated word in another line's window can't be stolen
+heard = [dict(word="again", start=50.0, end=50.4)]
+ls, st = align.align_words([{"text": "again", "t": 1.0, "end": 2.0}], heard)
+eq("window respected", st["matched"], 0)
+# forced alignment, on a toy model: three tokens, and each frame says outright what it hears
+import numpy as np
+from swell_prep import force
+class _Tok:
+    ids = {"a": [1], "b": [2], "ab": [1, 2]}
+    def encode(self, t):
+        return types.SimpleNamespace(ids=self.ids.get(align.norm(t), [0]))
+    def id_to_token(self, i):
+        return {0: "<unk>", 1: "▁a", 2: "▁b", 3: "<blank>"}[i]
+H = 4
+zero = lambda *s: np.zeros(s, np.float32)
+toy = {"embedding": zero(4, H), "dec_proj_w": zero(H, H), "dec_proj_b": zero(H), "joint_b": np.array([0, 0, 0, 0, 0, 1, 0, 0, 0], np.float32), "joint_w": zero(9, H)}
+toy["joint_w"][1, 0] = toy["joint_w"][2, 1] = toy["joint_w"][3, 2] = 1
+for l in range(2):
+    toy.update({f"w_ih{l}": zero(4 * H, H), f"w_hh{l}": zero(4 * H, H), f"b_ih{l}": zero(4 * H), f"b_hh{l}": zero(4 * H)})
+al = force.Aligner(toy, _Tok(), blank=3)
+enc = np.full((100, H), [0, 0, 8, 0], np.float32)
+said = [(5, 0), (15, 1), (60, 0), (70, 1)]     # "a b" and again
+for f, k in said:
+    enc[f] = np.eye(H, dtype=np.float32)[k] * 8
+times = np.arange(100) * force.FRAME
+toy_heard = al.heard(enc, times)
+ls, st = force.force_lines(al, enc, times, [{"text": "a b", "t": 0.4, "end": 3.0}, {"text": "a  b", "t": 4.8, "end": 7.9}], toy_heard)
+eq("a forced word is where it's heard, a frame back", [round(w["t"], 2) for w in ls[0]["words"]], [0.32, 1.12])
+eq("forced times in the next line", [round(w["t"], 2) for w in ls[1]["words"]], [4.72, 5.52])
+eq("forced words keep their spacing", "".join(w["text"] for w in ls[1]["words"]), "a  b")
+eq("a word ends where the next starts", ls[0]["words"][0]["end"], ls[0]["words"][1]["t"])
+eq("nothing placed", st["placed"], 0)
+eq("what the index shows is still what was heard", (st["lyric_words"], st["matched"]), (4, 4))
+ls, st = force.force_lines(al, enc, times, [{"text": "a x b", "t": 0.4, "end": 3.0}, {"text": "a b", "t": 4.8, "end": 7.9}], toy_heard)
+eq("a word it can't voice sits between its neighbours, marked", (ls[0]["words"][1]["placed"], ls[0]["words"][0]["t"] < ls[0]["words"][1]["t"] < ls[0]["words"][2]["t"]), (True, True))
+eq("lyrics outside the vocabulary aren't forced", force.force_lines(al, enc, times, [{"text": "x y z", "t": 0.4, "end": 3.0}], toy_heard), None)
+ls, st = force.force_plain(al, enc, times, ["a b", "a b"], toy_heard)
+eq("plain lyrics find their lines", [round(l["t"], 2) for l in ls], [0.32, 4.72])
+eq("plain words", [round(w["t"], 2) for l in ls for w in l["words"]], [0.32, 1.12, 4.72, 5.52])
+eq("plain lyrics it hasn't heard aren't forced", force.force_plain(al, enc, times, ["a b", "a b"], []), None)
+for c in force.chunks(np.zeros(16000, np.float32)):
+    eq("a short song is one window", len(c), 16000)
+eq("a long song is cut with nothing lost", sum(len(c) for c in force.chunks(np.random.default_rng(0).normal(size=16000 * 50).astype(np.float32))), 16000 * 50)
+# The Redux build: a kill leaves nothing that looks finished, and the next try cleans up and starts over.
+from swell_prep import asr, redux
+_d = tempfile.mkdtemp(prefix="swell-redux-")
+_cache = os.environ.get("XDG_CACHE_HOME")
+os.environ["XDG_CACHE_HOME"] = _d
+_real = redux._download, redux.build
+_got = []
+def _fake_download(name, dest, log):
+    _got.append(name)
+    open(dest, "w").close()
+def _dies(src, out):
+    open(os.path.join(out, redux.DATA), "w").write("half")
+    raise KeyboardInterrupt("killed")
+redux._download, redux.build = _fake_download, _dies
+_final = redux.cache_dir("models", f"parakeet-redux-{redux.BUILD}")
+try:
+    redux.ensure(lambda m: None)
+    eq("a build that dies raises", True, False)
+except KeyboardInterrupt:
+    pass
+eq("a build that dies leaves no result", os.path.exists(_final), False)
+os.makedirs(_final + ".tmpstale/out")
+def _builds(src, out):
+    eq("the sources are all there", sorted(os.listdir(src)), sorted(redux.FILES))
+    open(os.path.join(out, redux.GRAPH), "w").close()
+redux.build = _builds
+eq("the next try finishes", redux.ensure(lambda m: None), _final)
+eq("what's left over and the download are gone", sorted(x for x in os.listdir(os.path.dirname(_final)) if not x.endswith(".lock")), [os.path.basename(_final)])
+eq("the download is gone from the result", os.listdir(_final), [redux.GRAPH])
+_got.clear()
+eq("once built, nothing's fetched", (redux.ensure(lambda m: None), _got), (_final, []))
+redux._download, redux.build = _real
+if _cache is None:
+    del os.environ["XDG_CACHE_HOME"]
+else:
+    os.environ["XDG_CACHE_HOME"] = _cache
+# The hand-written protobuf, against bytes worked out by hand.
+eq("varint", redux._varint(300), bytes([0xAC, 0x02]))
+eq("int field", redux._f(1, 8), bytes([0x08, 0x08]))
+eq("string field", redux._f(2, "hi"), bytes([0x12, 0x02]) + b"hi")
+eq("float field", redux._f(2, 1.0), bytes([0x15, 0, 0, 0x80, 0x3F]))
+inp, n = asr.window_inputs(np.zeros((100, 128), np.float32))
+eq("real frames in a window", n, 13)
+eq("the window is always the same shape", inp["features"].shape, (asr.WINDOW, 128))
+from swell_prep.prep import lyricsfile
+timed = lambda *ws: [{"text": w, "t": t, "end": t + 0.3} for w, t in ws]
+ls = [{"text": "one two three", "t": 0, "end": 1.1, "words": timed(("one", 0), ("two", 0.4), ("three", 0.8))}, {"text": "four", "t": 9, "end": 9.3, "words": timed(("four", 9))}]
+y = lyricsfile("A", "T", 20, ls)
+eq("lyricsfile words", y.count("start_ms"), 2 + 4)
+# A song's samples: not there, the song still works; the sidecar only changes in that one field.
+import json, re
+from swell_prep import prep as prep_mod, samples, separate
+d = tempfile.mkdtemp(prefix="swell-samples-")
+os.environ["XDG_DATA_HOME"] = d
+os.environ["XDG_CACHE_HOME"] = d
+eq("no index, no samples", samples.index_ready(), False)
+p = prep_mod.Prep(log=lambda m: None)
+samples.match = lambda stem, log=print: (_ for _ in ()).throw(RuntimeError("no room"))
+eq("a matcher failure doesn't fail the song", p._samples("stem"), None)
+# lrclib has nothing: the visuals get made, and the speech model isn't asked what it hears.
+noise = np.random.default_rng(0).normal(0, 0.1, (2, 4 * separate.SR)).astype(np.float32)
+real_sep, separate.load_audio, separate.separate = (separate.load_audio, separate.separate), lambda a: noise, lambda x, core, sung=None: x * 0.5
+p._core = lambda: None
+def no_model():
+    raise AssertionError("loaded the speech model")
+p._asr = no_model
+for record in (None, {}, {"plainLyrics": " "}):
+    out = p._process("A", "Wordless", 0, "a.opus", record, os.path.join(d, "swell", "tracks", "wordless.json"), d, {"t0": 0})
+    stage = lambda s: json.load(open(prep_mod.stage_path(s, out["path"])))
+    eq(f"no lyrics ({record}): none made up, and the rest is there", (stage("words"), stage("analysis")["state"], out["lines"], "origin" in out), ({"state": "none", "reason": "no lyrics to time"}, "done", None, False))
+separate.load_audio, separate.separate = real_sep
+# The index comes with the first search, from its own repo's release.
+import hashlib, io, tarfile, urllib.error
+from swell_prep import models, separate
+def packed(names):
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w") as t:
+        for n in names:
+            f = tarfile.TarInfo(n)
+            f.size = len(n)
+            t.addfile(f, io.BytesIO(n.encode()))
+    return b.getvalue()
+index_dir = os.path.join(d, "swell", "sample-index")
+tar = packed(["manifest.json", "meta-0.bin"])
+real_open, models._open = models._open, lambda url: io.BytesIO(tar)
+try:
+    samples.fetch_index(lambda m: None)
+    eq("a damaged index is thrown away", True, False)
+except RuntimeError as e:
+    eq("a damaged index is thrown away", ("checksum mismatch" in str(e), os.path.exists(index_dir)), (True, False))
+samples.INDEX_SHA256 = hashlib.sha256(tar).hexdigest()
+try:
+    p.samples_for("nowhere.json")
+except FileNotFoundError:
+    pass
+eq("the first search downloads the index", (samples.index_ready(), sorted(os.listdir(index_dir))), (True, ["manifest.json", "meta-0.bin"]))
+eq("and leaves no archive behind", os.listdir(os.path.join(d, "swell", "work")) if os.path.isdir(os.path.join(d, "swell", "work")) else [], [])
+def no_network(url):
+    raise AssertionError("asked for " + url)
+models._open = no_network
+os.makedirs(os.path.join(d, "swell", "stems"))
+open(os.path.join(d, "swell", "stems", "a.vocals.flac"), "w").close()
+path = os.path.join(d, "a.json")
+json.dump({"match": {"artist": "A", "title": "T"}, "analysis": {"hz": 20}}, open(path, "w"))
+steps = []
+samples.decode_stem = lambda audio, out: steps.append(("kept stem", os.path.basename(audio)))
+prep_mod.fetch = types.SimpleNamespace(download=lambda *a: steps.append("downloaded"))
+samples.match = lambda stem, log=print: {"index": "v", "seconds": 1, "voiced": 0.5, "hits": [{"name": "x"}]}
+r = p.samples_for(path)
+models._open = real_open
+eq("a kept stem means no download", steps, [("kept stem", "a.vocals.flac")])
+held = json.load(open(path))
+stage = json.load(open(prep_mod.stage_path("samples", path)))
+eq("only samples changes", (stage["samples"]["hits"], held["analysis"]), ([{"name": "x"}], {"hz": 20}))
+eq("the result says how many", r["hits"], 1)
+
+# Each stage in its own folder, so one can be measured or cleared across every song
+whole = {"version": 1, "match": {"artist": "a"}, "made_by": {"separator": "s", "origin": "o", "matched": 3}, "lyrics": {"lrc": "x"},
+         "analysis": {"tracks": 1}, "beats": {"state": "done", "rhythm": {"beats": [1]}}, "samples": {"hits": []}}
+split = os.path.join(os.path.dirname(path), "split.json")
+prep_mod._write_sidecar(split, whole)
+read = lambda stage: json.load(open(prep_mod.stage_path(stage, split)))
+eq("song file: identity only", json.load(open(split)), {"version": 1, "match": {"artist": "a"}, "made_by": {"separator": "s"}})
+eq("words stage", read("words"), {"state": "done", "lyrics": {"lrc": "x"}, "made_by": {"origin": "o", "matched": 3}})
+folders = re.search(r"STAGE_FOLDERS = (\{.*?\})", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "core", "io.js")).read()).group(1)
+eq("the extension looks in the same folders", json.loads(re.sub(r"(\w+):", r'"\1":', folders.replace("'", '"'))), prep_mod.STAGES)
+eq("analysis stage", read("analysis"), {"state": "done", "analysis": {"tracks": 1}})
+eq("beats stage", read("beats"), {"state": "done", "rhythm": {"beats": [1]}})
+eq("samples stage", read("samples"), {"state": "done", "samples": {"hits": []}})
+prep_mod._write_sidecar(split, {k: v for k, v in whole.items() if k != "samples"})
+eq("prepared again without samples: says so", read("samples")["state"], "none")
+prep_mod._write_sidecar(split, {**whole, "lyrics": {"lrc": "new"}, "analysis": {"tracks": 2}}, only=["words"])
+eq("redo: only that stage changes", (read("words")["lyrics"], read("analysis")["analysis"]), ({"lrc": "new"}, {"tracks": 1}))
+prep_mod._write_sidecar(split, {**whole, "match": {"artist": "someone", "lrclib": {"id": 9}}}, only=["words"])
+eq("redo: which listing the words came from is kept with the song, and nothing else", json.load(open(split))["match"], {"artist": "a", "lrclib": {"id": 9}})
+
+# Made again: the upload the song was made from, by its ID. A stage redone needs that very audio, so if it's gone, all of it is done again.
+asked, made = [], {}
+real = (prep_mod._sidecar_tool, prep_mod.fetch)
+prep_mod._sidecar_tool = lambda *a: "" if a[0] in ("find", "same-audio", "link") else "key"
+stand_in = lambda upload: types.SimpleNamespace(
+    upload=upload, identity=fetch.identity, label=fetch.label,
+    find=lambda artist, title, length: (asked.append("search"), {"id": "another1234"})[1],
+    find_known=lambda video, *a: (asked.append("named"), {"id": video})[1],
+    download=lambda entry, work: (made.__setitem__("downloaded", entry["id"]), "/nowhere.opus")[1])
+p._process = lambda artist, title, duration, audio, record, dest, work, clock, youtube=None, only=None: made.update(dest=dest, only=only, ids=youtube["ids"]) or {"path": dest}
+for there in (True, False):
+    asked.clear(); made.clear()
+    prep_mod.fetch = stand_in(lambda video, there=there: {"id": video} if there else None)
+    p.song("A", "T", 200, record={}, force=True, video="madefrom123", only=["words"], replaces="/old/tracks/old.json")
+    if there:
+        eq("redo: that very upload, by ID, no search", (asked, made["downloaded"], made["dest"], made["only"]), ([], "madefrom123", "/old/tracks/old.json", ["words"]))
+    else:
+        eq("redo with the upload gone: a search, and every stage", (asked, made["downloaded"], made["only"], made["dest"].endswith("tracks/key.json")), (["search"], "another1234", None, True))
+asked.clear(); made.clear()
+lrclib_find, prep_mod.lrclib.find = prep_mod.lrclib.find, lambda *a: {"plainLyrics": "x"}
+p.song("A", "T", 200, record={}, force=True, only=["beats"], replaces="/old/tracks/old.json")
+eq("redo with no upload written down: the same, rather than parts from other audio", (asked, made["only"], made["dest"].endswith("tracks/key.json")), (["search"], None, True))
+prep_mod.lrclib.find = lrclib_find
+asked.clear(); made.clear()
+p.song("A", "T", 200, record={}, video="catalog1234")
+eq("a video a catalog named is checked by name", (asked, made["ids"]), (["named"], ["catalog1234"]))
+prep_mod._sidecar_tool, prep_mod.fetch = real
+del p._process
+
+# Beats, without the model: a tempo counted two ways
+from swell_prep import rhythm
+half = np.r_[np.arange(0, 16, 1.0), np.arange(16, 32, 0.5)]        # the same song counted at 60, then at 120
+one = rhythm.one_tempo(half, half[::4])
+eq("one tempo all through", (len(one), set(np.round(np.diff(one), 3))), (64, {0.5}))
+double = np.r_[np.arange(0, 32, 0.5), np.arange(32, 48, 0.25)]
+one = rhythm.one_tempo(double, np.r_[np.arange(0, 32, 2.0), np.arange(32, 48, 1.0)])
+eq("and when it's counted twice too fast, on the beats", (set(np.round(np.diff(one), 3)), set(np.round(one % 0.5, 3))), ({0.5}, {0.0}))
+# What the background does: a kick on every beat for four bars, half a bar of nothing, eight more bars, then silence. A lead plays five notes up from bar six on.
+import base64, zlib
+from swell_prep import cells, field, hearing, tracks
+from swell_prep.lead import follow as lead_of
+sr = hearing.RATE
+tt = np.arange(sr * 32) / sr
+gate = (tt < 8) | ((tt >= 9) & (tt < 25))
+kick = 0.5 * np.exp(-(tt % 0.5) / 0.06) * np.sin(2 * np.pi * 55 * (tt % 0.5)) * gate
+step = (tt // 0.5).astype(int)
+lead = 0.2 * np.sin(2 * np.pi * 440 * 2 ** ((step % 5) * 3 / 12) * tt) * np.clip(np.minimum(tt % 0.5, 0.4 - tt % 0.5) / 0.01, 0, 1) * ((tt >= 13) & (tt < 25))
+tune = (kick + lead).astype(np.float32)
+s = hearing.hear(tune, np.arange(0, 25, 0.5), np.arange(0, 25, 2.0))
+want = np.r_[np.arange(0.5, 8, 0.5), np.arange(9, 25, 0.5)]
+eq("every kick is found, on time", max(np.abs(s["kick"][:, 0] - x).min() for x in want) < 0.012, True)
+eq("and nothing else is one", max(np.abs(np.r_[0, want] - x).min() for x in s["kick"][:, 0]) < 0.012, True)
+heard = [x[2] for x in s["notes"] if 13.4 < x[0] < 24.4]
+eq("the lead's notes", (len(heard) >= 18, {round(x - 69) % 3 for x in heard}), (True, {0}))
+lead = s["lead"]
+eq("the lead's pitch, to a quarter tone", max(abs(lead["pitch"][round((t + 0.2) * 60)] - 30 - round(t * 2) % 5 * 6) for t in np.arange(13.5, 24.5, 0.5)) <= 1, True)
+# The same kicks, and over them a saw: chopped six times a second, then held.
+t9 = tt[:sr * 16]
+saw = sum(np.sin(2 * np.pi * 523.25 * h * t9) / h for h in range(1, 12))
+open_ = np.clip(np.minimum(t9 * 6 % 1, 0.55 - t9 * 6 % 1) * 30, 0, 1)
+heard = lead_of(np.where(t9 < 8, saw * open_, saw) * 0.1 + kick[:sr * 16] * (t9 < 7.9) + kick[sr * 16:sr * 32] * (t9 > 8))
+level, chop = heard["level"], np.interp(np.arange(16 * 60) / 60, t9, open_)
+eq("a chopped lead goes up and down with every chop", np.corrcoef(level[60:420], chop[60:420])[0, 1] > 0.8, True)
+eq("each one a hit", 34 <= ((heard["hit"][:, 0] > 1) & (heard["hit"][:, 0] < 7)).sum() <= 38, True)
+eq("a held one stays up, whatever the kicks do", level[9 * 60:15 * 60].min() > 0.9, True)
+# Slow drums: a kick every 2.4 s, over a chord that takes half a minute to get loud, stops for five seconds, and is back at once.
+t9 = np.arange(sr * 55) / sr
+grow = np.where(t9 < 33.6, np.minimum(t9 / 28, 1) ** 2, np.where(t9 < 38.4, 0.03, 1))
+slow = 0.12 * grow * sum(np.sin(2 * np.pi * f * t9) for f in (220, 277, 330)) + 0.4 * np.exp(-(t9 % 2.4) / 0.06) * np.sin(2 * np.pi * 55 * (t9 % 2.4)) * ((t9 < 33.6) | (t9 >= 38.4))
+cut = field.parts(hearing.hear(slow.astype(np.float32), np.arange(0, 55, 0.6), np.arange(0, 55, 2.4), [[0, 55]]))["cut"]
+eq("a picture that grows stays the one it is, and a real change has a new one", [round(c, 1) for c in cut], [0, 33.6, 38.4])
+eq("the band stopping", (s["on"][int(8.8 * 60)] < 0.2, s["on"][int(30 * 60)] < 0.05, s["on"][int(7.55 * 60)] > 0.8), (True, True, True))
+moves = field.plan(s, 7)
+eq("what the shader takes", {k: v.shape for k, v in moves.items()}, {k: (*x, 32 * 60) for k, x in {"bump": (10, 3), "shape": (10, 3), "base": (1, 3), "wave": (1, 4), "zoom": (1, 1), "lead": (1, 4), "there": (1, 1), "level": (1, 1), "swing": (1, 1)}.items()})
+up = lambda t, k=slice(0, 5): moves["bump"][k, 2, round(t * 60)].max()
+eq("a kick raises a hill at once, and it comes down again", (up(10.1) - up(9.96) > 1, up(10.1) - up(10.45) > 1), (True, True))
+at = np.array([moves["lead"][0, :, round((t + 0.3) * 60)] for t in np.arange(17.5, 20, 0.5)])      # five notes up
+eq("the lead's hill goes up a road with them, a step a note", (np.diff(at[:, 1]).min() > 0.01, np.hypot(*np.diff(at[:, :2], axis=0).T).min() > 0.05), (True, True))
+eq("its head leads, its tail follows", np.hypot(*(moves["lead"][0, :2] - moves["lead"][0, 2:])[:, round(17.6 * 60)]) > 0.1, True)
+eq("silence is still", float(np.abs(np.diff(np.concatenate([v.reshape(-1, v.shape[-1]) for v in moves.values()])[:, 28 * 60:])).max()) < 0.01, True)
+again = field.plan(s, 7)
+eq("the same song always looks the same", all(np.array_equal(again[k], moves[k]) for k in moves), True)
+eq("another doesn't", np.abs(field.plan(s, 8)["wave"] - moves["wave"]).max() > 0.1, True)
+kept = tracks.pack(moves, past=field.PAST)
+eq("the shader gets the last quarter second of the lead", [kept["of"][k][3:] for k in ("level", "swing", "there")], [[16], [16], []])
+raw = np.frombuffer(zlib.decompress(base64.b64decode(kept["data"])), np.uint8).reshape(2, -1)
+raw = raw[0].astype(int) | raw[1].astype(int) << 8
+back = np.cumsum(np.cumsum(((raw >> 1) ^ -(raw & 1)).reshape(-1, kept["frames"]), 1), 1)
+row, off = 0, 0
+for name, (count, numbers, size, *_) in kept["of"].items():
+    off = max(off, np.abs(back[row:row + count * numbers] * size - moves[name].reshape(-1, kept["frames"])).max() / size)
+    row += count * numbers
+eq("the sidecar has it to half a step", (row, off < 0.51), (len(back), True))
+# The same song as cells
+moves = cells.plan(s, 7)
+eq("what the cells' shader takes", {k: v.shape for k, v in moves.items()}, {k: (*x, 32 * 60) for k, x in {"cell_at": (12, 2), "cell_size": (12, 1), "cell_push": (12, 1), "cell_tone": (12, 2), "cell_cut": (5, 1), "cell_slit": (20, 3)}.items()})
+eq("no names the hills have", set(moves) & set(field.plan(s, 7)), set())
+up = lambda t, k=slice(0, 5): moves["cell_push"][k, 0, round(t * 60)].max()
+eq("a kick pushes a cell at once, and lets go again", (up(10.1) > 3 * up(9.96), up(10.1) > 3 * up(10.45)), (True, True))
+eq("silence is still for cells too", float(np.abs(np.diff(np.concatenate([v.reshape(-1, v.shape[-1]) for v in moves.values()])[:, 28 * 60:])).max()) < 0.01, True)
+hue = moves["cell_tone"][:, 1]
+eq("only the lead's cells get the second hue, and only while it plays", (hue[:7].max(), hue[:, 2 * 60:12 * 60].max() < 0.05, hue[:, 14 * 60:24 * 60].max(0).min() > 0.5), (0, True, True))
+cell = lambda t: int(hue[:, round(t * 60)].argmax())
+eq("a higher note has a higher cell", cell(15.3) < cell(16.3) < cell(17.3), True)
+again = cells.plan(s, 7)
+eq("and the same cells each time", all(np.array_equal(again[k], moves[k]) for k in moves), True)
+for name, m, beats in (("silence", np.zeros(sr * 8), ()), ("silence with beats", np.zeros(sr * 8), np.arange(0, 8, 0.5)), ("a fifth of a second", tune[:sr // 5], ()),
+                       ("one kick", np.r_[tune[:sr // 2], np.zeros(sr * 8)], ()), ("no beats", tune, ())):
+    heard = hearing.hear(m.astype(np.float32), beats)
+    moves = {**field.plan(heard, 1), **cells.plan(heard, 1)}
+    eq(f"{name}: a plan all the same", all(np.isfinite(v).all() for v in moves.values()), True)
+voice = np.r_[np.zeros(sr * 4), 0.3 * np.sin(tt[:sr * 3] * 1400), np.zeros(sr * 4)].astype(np.float32)
+eq("when there's a voice", [[round(x) for x in y] for y in hearing.voiced(voice)], [[4, 7]])
+real_fetch, models.fetch = models.fetch, lambda *a, **k: (_ for _ in ()).throw(RuntimeError("404"))
+eq("no beat model: no beats, and no failure", p._beats(np.zeros(rhythm.SR, np.float32)), {"state": "none", "reason": "404"})
+def answers(code):
+    def fetch(*a, **k):
+        raise urllib.error.HTTPError("u", code, "no", {}, None)
+    return fetch
+models.fetch = answers(404)
+eq("the model gone from its host: no beats either", p._beats(np.zeros(rhythm.SR, np.float32))["state"], "none")
+models.fetch = answers(503)
+try:
+    p._beats(np.zeros(rhythm.SR, np.float32))
+    eq("the host down: raised, so it's tried again", None, "an error")
+except urllib.error.HTTPError as e:
+    eq("the host down: raised, so it's tried again", e.code, 503)
+models.fetch = real_fetch
+
+# A stage redone runs only the steps it's made from
+ran, wrote = [], {}
+real = (separate.load_audio, separate.separate, prep_mod._sidecar_tool, prep_mod._write_sidecar, p._core, p._beats)
+separate.load_audio = lambda audio: np.zeros((2, separate.SR), np.float32)
+separate.separate = lambda x, core, sung=None: (ran.append(sung or "separated"), x)[1]
+prep_mod._sidecar_tool = lambda *a: ""
+prep_mod._write_sidecar = lambda path, doc, only=None: wrote.update(doc=doc, only=only)
+p._core = lambda: None
+p._beats = lambda mix: (ran.append("beats"), {"state": "done", "rhythm": {}})[1]
+p._process("A", "T", 1, "x", {}, os.path.join(d, "one.json"), d, {"t0": 0}, only=["beats"])
+eq("beats alone: nothing separated", (ran, wrote["only"], "beats" in wrote["doc"]), (["beats"], ["beats"], True))
+ran.clear()
+p._process("A", "T", 1, "x", {"hasWordSync": True, "lyricsfile": "timed by hand"}, os.path.join(d, "one.json"), d, {"t0": 0}, only=["words"])
+eq("words timed by hand alone: nothing separated", (ran, wrote["doc"]["lyrics"]), ([], {"lyricsfile": "timed by hand"}))
+# The background alone, of a song whose words are timed: only where they're sung
+one, plan = os.path.join(d, "one.json"), prep_mod.background
+prep_mod.background = lambda *a: "planned"
+timed = {"lyricsfile": prep_mod.lyricsfile("A", "T", 9, [{"t": 1, "end": 2, "text": "- oh: no", "words": [{"text": "- oh: ", "t": 1, "end": 1.4}, {"text": "no", "t": 1.5, "end": 2}]}])}
+prep_mod._write_json(prep_mod.stage_path("words", one), {"state": "done", "lyrics": timed})
+def separated(only, **k):
+    ran.clear()
+    p.keep_stems = k.get("keep", False)
+    p._process("A", "T", 1, "x", {}, one, d, {"t0": 0}, only=only)
+    p.keep_stems = False
+    return [r for r in ran if r != "beats"]
+eq("the background alone: where words are sung", separated(["analysis"]), [[(1.0, 1.4), (1.5, 2.0)]])
+eq("and with the beats", separated(["analysis", "beats"]), [[(1.0, 1.4), (1.5, 2.0)]])
+eq("the stem is kept, or its samples are looked for: all of it", (separated(["analysis"], keep=True), separated(["analysis", "samples"])), (["separated"], ["separated"]))
+prep_mod._write_json(prep_mod.stage_path("words", one), {"state": "none"})
+eq("no words: all of it", separated(["analysis"]), ["separated"])
+prep_mod.background = plan
+separate.load_audio, separate.separate, prep_mod._sidecar_tool, prep_mod._write_sidecar, p._core, p._beats = real
+core = lambda x: x * 2
+core.chunk = separate.SR
+noise = np.random.default_rng(1).standard_normal((2, separate.SR * 5 + 99)).astype(np.float32)
+whole, some = separate.separate(noise, core), separate.separate(noise, core, [(1.95, 2.5)])
+eq("a chunk with a word, or within a tenth of a second of one, is as in a full run and the others have no voice",
+   [bool((some[:, i * separate.SR:(i + 1) * separate.SR] == whole[:, i * separate.SR:(i + 1) * separate.SR]).all()) if some[:, i * separate.SR:(i + 1) * separate.SR].any() else None for i in range(6)],
+   [None, True, True, None, None, None])
+by_hand = "version: '1.0'\nlines:\n- text: 'I''d go: now'\n  start_ms: 500\n  end_ms: 9000\n  words:\n  - text: 'I''d '\n    start_ms: 500\n  - text: now\n    start_ms: 1200\nplain: |\n  I'd now\n"
+eq("words timed by hand have no ends", prep_mod.word_times({"lyricsfile": by_hand}), [(0.5, 1.2), (1.2, 5.2)])
+eq("a line without word times: none", prep_mod.word_times({"lyricsfile": by_hand.replace("plain:", "- text: and more\n  start_ms: 9500\n  end_ms: 9900\nplain:")}), None)
+
+print("FAILED" if fails else "prep tests passed")
+sys.exit(1 if fails else 0)

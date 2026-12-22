@@ -1,0 +1,11 @@
+{
+  "uuid": "swell@kendell.dev",
+  "name": "Swell",
+  "description": "A slim music pill in the top bar. Its background moves with the music, it shows the current synced lyric, and hovering it morphs into a lyrics card with seek and playback controls. Lyrics come from lrclib.net. Audio is analyzed locally and never stored. It can also prepare songs ahead of time, which is off until you turn it on: that downloads tools and models, and songs from YouTube, and runs on your computer. By default it also sets the GNOME accent color from album art.",
+  "shell-version": ["48", "49", "50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "settings-schema": "org.gnome.shell.extensions.swell",
+  "gettext-domain": "swell",
+  "url": "https://github.com/KTibow/swell",
+  "version-name": "0.1.0"
+}

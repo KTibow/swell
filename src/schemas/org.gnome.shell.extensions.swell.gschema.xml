@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="swell">
+  <schema id="org.gnome.shell.extensions.swell" path="/org/gnome/shell/extensions/swell/">
+    <key name="lyric-offset-ms" type="i">
+      <range min="-5000" max="5000"/>
+      <default>0</default>
+      <summary>Lyric offset</summary>
+      <description>Added to the playback position when timing lyrics, for every player. Positive shows lines earlier.</description>
+    </key>
+    <key name="pill-width" type="i">
+      <range min="160" max="640"/>
+      <default>280</default>
+      <summary>Pill width in pixels</summary>
+      <description>The pill keeps one width so the top bar doesn't shift with every line.</description>
+    </key>
+    <key name="show-lyrics-in-pill" type="b">
+      <default>true</default>
+      <summary>Show the current lyric in the pill</summary>
+      <description>Otherwise the pill always shows the title.</description>
+    </key>
+    <key name="visualizer" type="b">
+      <default>true</default>
+      <summary>Audio-reactive background</summary>
+      <description>Prepared songs bring their own movement. For any other, the speaker output is captured and analyzed in a helper process while music plays. Off means a still background and no capture.</description>
+    </key>
+    <key name="look" type="s">
+      <choices><choice value="contours"/><choice value="dithered"/><choice value="smooth"/><choice value="cells"/></choices>
+      <default>'contours'</default>
+      <summary>How the background looks</summary>
+      <description>One of the names in ui/looks.js.</description>
+    </key>
+    <key name="accent-from-art" type="b">
+      <default>true</default>
+      <summary>Set the GNOME accent color from album art</summary>
+      <description>Your own accent color comes back when this is switched off or the extension is disabled.</description>
+    </key>
+    <key name="artists" type="as">
+      <default>[]</default>
+      <summary>Your artists</summary>
+      <description>Lyrics are saved for these so they show instantly and offline. "Prepare my artists" prepares their songs too.</description>
+    </key>
+    <key name="prepare-artists-on" type="b">
+      <default>false</default>
+      <summary>Prepare my artists</summary>
+      <description>Prepares songs by the artists in the list.</description>
+    </key>
+    <key name="prepare-consent" type="s">
+      <default>''</default>
+      <summary>Internal: the backend whose download the user agreed to</summary>
+      <description>Not a preference. Nothing is downloaded for prepared songs until Settings has asked.</description>
+    </key>
+    <key name="prepare-retry" type="u">
+      <default>0</default>
+      <summary>Internal: bumped by preferences to try a failed setup again</summary>
+      <description>Not a preference.</description>
+    </key>
+    <key name="prepare-request" type="u">
+      <default>0</default>
+      <summary>Internal: bumped by preferences to start preparing</summary>
+      <description>Not a preference.</description>
+    </key>
+    <key name="find-samples" type="as">
+      <default>[]</default>
+      <summary>Internal: sidecars the song index asked a sample search for</summary>
+      <description>Not a preference. The extension takes them from here and searches them next.</description>
+    </key>
+    <key name="auto-prepare" type="b">
+      <default>false</default>
+      <summary>Prepare songs you play</summary>
+      <description>A song played for 30 s without a sidecar is queued and prepared in the background. Downloads its audio with yt-dlp.</description>
+    </key>
+    <key name="prepare-on-battery" type="b">
+      <default>false</default>
+      <summary>Keep preparing on battery</summary>
+      <description>Otherwise searching and preparing pause on battery, and carry on when plugged in. They also pause below 30% charge with this on.</description>
+    </key>
+    <key name="save-power" type="b">
+      <default>true</default>
+      <summary>Save power on battery</summary>
+      <description>On battery or in power saver, the pill's background redraws 15 times a second.</description>
+    </key>
+    <key name="prepare-quality" type="s">
+      <choices><choice value="fast"/><choice value="quality"/></choices>
+      <default>'fast'</default>
+      <summary>Separation model</summary>
+      <description>fast is HTD_11k, quality is Voc_FT.</description>
+    </key>
+    <key name="prepare-max-gb" type="d">
+      <range min="0.1" max="500"/>
+      <default>2</default>
+      <summary>Size cap for prepared songs, in GB</summary>
+      <description>Preparing stops when sidecars and kept stems reach this size.</description>
+    </key>
+    <key name="prepare-keep-stems" type="b">
+      <default>false</default>
+      <summary>Keep vocal stems</summary>
+      <description>Sidecars only need timing and features, so audio is deleted when a song is done unless this is on.</description>
+    </key>
+    <key name="count-plays" type="b">
+      <default>false</default>
+      <summary>Count plays per artist</summary>
+      <description>Kept only in a local file. The most-played artists are added to "Prepare my artists".</description>
+    </key>
+    <key name="ignored-players" type="as">
+      <default>[]</default>
+      <summary>Players the pill ignores</summary>
+      <description>Each entry is id:Identity, or a D-Bus name prefix such as org.mpris.MediaPlayer2.Valent.</description>
+    </key>
+    <key name="seen-players" type="as">
+      <default>[]</default>
+      <summary>Internal: players seen recently</summary>
+      <description>Not a preference. Key, name and origin, tab separated, for the list in preferences.</description>
+    </key>
+    <key name="prefetch-request" type="u">
+      <default>0</default>
+      <summary>Internal: bumped by the preferences window to search for the artists</summary>
+      <description>Not a preference.</description>
+    </key>
+    <key name="audio-status" type="s">
+      <default>''</default>
+      <summary>Internal: what audio capture is doing</summary>
+      <description>Not a preference. Shown in the preferences window.</description>
+    </key>
+    <key name="saved-accent" type="s">
+      <default>''</default>
+      <summary>Internal: the user's own accent color while the extension controls it</summary>
+      <description>Not a preference. Non-empty only while the extension has changed the accent color.</description>
+    </key>
+    <key name="toggle-card" type="as">
+      <default>[]</default>
+      <summary>Shortcut to open the lyrics card</summary>
+      <description>Unset by default. The pill is also reachable with Ctrl+Alt+Tab, Top Bar.</description>
+    </key>
+  </schema>
+</schemalist>

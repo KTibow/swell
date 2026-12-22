@@ -1,0 +1,1028 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: lib/prepPlan.js:111
+msgid "Setting up: getting the installer"
+msgstr ""
+
+#: lib/prepPlan.js:112
+msgid "Setting up: downloading the runtime"
+msgstr ""
+
+#: lib/prepPlan.js:113
+msgid "Setting up: updating, nothing to download"
+msgstr ""
+
+#: lib/prepPlan.js:114
+msgid "Setting up: downloading and building the models, and checking they run"
+msgstr ""
+
+#: lib/prepPlan.js:115
+msgid "Setting up: getting yt-dlp"
+msgstr ""
+
+#: lib/prepPlan.js:116
+msgid "Setting up"
+msgstr ""
+
+#: lib/prepPlan.js:120
+msgid "Prepared songs can't run on this computer: %s, which does the word timing, has no build for it. The rest of Swell is unaffected."
+msgstr ""
+
+#: lib/prepPlan.js:121
+msgid "Setup stopped: the disk is full. It needs about %s."
+msgstr ""
+
+#: lib/prepPlan.js:122
+msgid "Setup stopped: a download failed. What finished is kept for the next try."
+msgstr ""
+
+#: lib/prepPlan.js:123
+msgid "Setup stopped: the downloaded installer failed its checksum, so it was thrown away and never run."
+msgstr ""
+
+#: lib/prepPlan.js:124
+msgid "This copy of Swell was built without its song-preparing package. Build it with make zip."
+msgstr ""
+
+#: lib/prepPlan.js:125
+msgid "Setup failed."
+msgstr ""
+
+#: lib/prepPlan.js:132
+msgid "lrclib is busy, trying again now"
+msgstr ""
+
+#: lib/prepPlan.js:133
+msgid "lrclib is busy, trying again in %s s"
+msgstr ""
+
+#: lib/prepPlan.js:134
+msgid "lrclib is busy, trying again in %s min"
+msgstr ""
+
+#: lib/prepPlan.js:138
+msgid ": %s found so far"
+msgstr ""
+
+#: lib/prepPlan.js:140
+msgid "Looking for songs by %s, artist %s of %s"
+msgstr ""
+
+#: lib/prepPlan.js:141
+msgid "Looking for songs by %s"
+msgstr ""
+
+#: lib/prepPlan.js:147
+msgid "Search paused on battery: %s found so far"
+msgstr ""
+
+#: lib/prepPlan.js:152 lib/prepPlan.js:185
+msgid "No songs found for %s"
+msgstr ""
+
+#: lib/prepPlan.js:155
+msgid "Lyrics saved for %s songs by %s artists"
+msgstr ""
+
+#: lib/prepPlan.js:161
+msgid "The search stopped partway. It carries on the next time Swell runs."
+msgstr ""
+
+#: lib/prepPlan.js:178
+msgid "%s song prepared"
+msgstr ""
+
+#: lib/prepPlan.js:178
+msgid "%s songs prepared"
+msgstr ""
+
+#: lib/prepPlan.js:180 lib/prepPlan.js:187
+msgid "Nothing prepared yet"
+msgstr ""
+
+#: lib/prepPlan.js:182
+msgid "Add an artist above"
+msgstr ""
+
+#: lib/prepPlan.js:190
+msgid "%s: %s of %s prepared"
+msgstr ""
+
+#: lib/prepPlan.js:191
+msgid "%s of %s songs prepared, for %s artists"
+msgstr ""
+
+#: lib/prepPlan.js:195
+msgid "The search for songs"
+msgstr ""
+
+#: lib/prepPlan.js:195 lib/songIndex.js:302
+msgid "Preparing"
+msgstr ""
+
+#: lib/prepPlan.js:195
+msgid "Adding a song"
+msgstr ""
+
+#: lib/prepPlan.js:202
+msgid "exit status %s"
+msgstr ""
+
+#: lib/prepPlan.js:203
+msgid "%s failed: %s"
+msgstr ""
+
+#: lib/prepPlan.js:211
+msgid "and %s more"
+msgstr ""
+
+#: lib/prepPlan.js:212
+msgid "%s couldn't be prepared"
+msgstr ""
+
+#: lib/prepPlan.js:222
+msgid "Preparing stopped: the models or the runtime won't load on this computer."
+msgstr ""
+
+#: lib/prepPlan.js:223
+msgid "Preparing stopped: yt-dlp isn't working."
+msgstr ""
+
+#: lib/prepPlan.js:224
+msgid "Preparing stopped: the disk is full."
+msgstr ""
+
+#: lib/prepPlan.js:225
+msgid "Preparing stopped: %s songs in a row failed the same way."
+msgstr ""
+
+#: lib/prepPlan.js:226
+msgid "Preparing stopped."
+msgstr ""
+
+#: lib/prepPlan.js:233
+msgid ", %s not on YouTube"
+msgstr ""
+
+#: lib/prepPlan.js:234
+msgid ", %s couldn't be prepared"
+msgstr ""
+
+#: lib/prepPlan.js:239
+msgid "Preparing %s of %s songs"
+msgstr ""
+
+#: lib/prepPlan.js:240
+msgid "%s: %s"
+msgstr ""
+
+#: lib/prepPlan.js:241
+msgid ", still looking for more"
+msgstr ""
+
+#: lib/prepPlan.js:246
+msgid "Looking for songs"
+msgstr ""
+
+#: lib/prepPlan.js:249
+msgid "Waiting for lrclib: next try in %s"
+msgstr ""
+
+#: lib/prepPlan.js:249
+msgid "%s s"
+msgstr ""
+
+#: lib/prepPlan.js:249
+msgid "%s min"
+msgstr ""
+
+#: lib/prepPlan.js:252
+msgid "Can't reach the network: trying again in %s min"
+msgstr ""
+
+#: lib/prepPlan.js:254
+msgid "YouTube asked us to slow down: trying again in %s min"
+msgstr ""
+
+#: lib/prepPlan.js:256
+msgid "Paused"
+msgstr ""
+
+#: lib/prepPlan.js:259
+msgid "Stopped"
+msgstr ""
+
+#: lib/prepPlan.js:261 lib/prepPlan.js:267
+msgid "Starting: %s songs to prepare"
+msgstr ""
+
+#: lib/prepPlan.js:264
+msgid "Paused while Swell is off: %s songs to prepare"
+msgstr ""
+
+#: lib/prepPlan.js:266
+msgid "The worker stopped unexpectedly: trying again in %s s"
+msgstr ""
+
+#: lib/prepPlan.js:275
+msgid "This needs a new download: switch it off and on to see what it is."
+msgstr ""
+
+#: lib/prepPlan.js:278
+msgid "Paused on battery: %s songs to prepare"
+msgstr ""
+
+#: lib/prepPlan.js:278 lib/songIndex.js:318
+msgid "Paused on battery"
+msgstr ""
+
+#: lib/prepPlan.js:284
+msgid "Needs ffmpeg, which takes your password to install: run this, and setup carries on by itself."
+msgstr ""
+
+#: lib/prepPlan.js:287
+msgid "Setup stopped partway because Swell was off or the session ended. It carries on the next time Swell runs."
+msgstr ""
+
+#: lib/prepPlan.js:289
+msgid ", %s MB so far of about %s"
+msgstr ""
+
+#: lib/prepPlan.js:293
+msgid "Waiting for Swell to start setup. It only runs while the extension is on."
+msgstr ""
+
+#: lib/songIndex.js:27
+msgid "Strong match"
+msgstr ""
+
+#: lib/songIndex.js:27
+msgid "Possible match"
+msgstr ""
+
+#: lib/songIndex.js:27
+msgid "Weak match"
+msgstr ""
+
+#: lib/songIndex.js:39
+msgid "%s semitones up"
+msgstr ""
+
+#: lib/songIndex.js:39
+msgid "%s semitones down"
+msgstr ""
+
+#: lib/songIndex.js:42
+msgid "%s%% longer"
+msgstr ""
+
+#: lib/songIndex.js:42
+msgid "%s%% shorter"
+msgstr ""
+
+#: lib/songIndex.js:44
+msgid "another take from this pack fits too"
+msgstr ""
+
+#: lib/songIndex.js:45
+msgid "score %s"
+msgstr ""
+
+#: lib/songIndex.js:261
+msgid "Publish on lrclibup"
+msgstr ""
+
+#: lib/songIndex.js:262
+msgid "lrclib record"
+msgstr ""
+
+#: lib/songIndex.js:263
+msgid "YouTube"
+msgstr ""
+
+#: lib/songIndex.js:264 lib/songIndex.js:267
+msgid "Search YouTube"
+msgstr ""
+
+#: lib/songIndex.js:265
+msgid "YouTube Music"
+msgstr ""
+
+#: lib/songIndex.js:266
+msgid "Search YouTube Music"
+msgstr ""
+
+#: lib/songIndex.js:268
+msgid "Genius"
+msgstr ""
+
+#: lib/songIndex.js:290
+msgid "✅ Word synced"
+msgstr ""
+
+#: lib/songIndex.js:290 lib/songIndex.js:352
+msgid "Word synced on lrclib"
+msgstr ""
+
+#: lib/songIndex.js:292 lib/songIndex.js:296
+msgid "Check this"
+msgstr ""
+
+#: lib/songIndex.js:292
+msgid "✅ Word synced here"
+msgstr ""
+
+#: lib/songIndex.js:294
+msgid "Publish this timing"
+msgstr ""
+
+#: lib/songIndex.js:298
+msgid "✅ Instrumental"
+msgstr ""
+
+#: lib/songIndex.js:304
+msgid "Failed"
+msgstr ""
+
+#: lib/songIndex.js:306
+msgid "Not on YouTube"
+msgstr ""
+
+#: lib/songIndex.js:309
+msgid "Checking lrclib"
+msgstr ""
+
+#: lib/songIndex.js:310
+msgid "Artist not on your list"
+msgstr ""
+
+#: lib/songIndex.js:310
+msgid "Search stopped"
+msgstr ""
+
+#: lib/songIndex.js:313 lib/songIndex.js:352
+msgid "Line synced on lrclib"
+msgstr ""
+
+#: lib/songIndex.js:314 lib/songIndex.js:352
+msgid "Plain lyrics on lrclib"
+msgstr ""
+
+#: lib/songIndex.js:314
+msgid "No lyrics found"
+msgstr ""
+
+#: lib/songIndex.js:318
+msgid "Paused, Swell is off"
+msgstr ""
+
+#: lib/songIndex.js:318
+msgid "Preparing stopped"
+msgstr ""
+
+#: lib/songIndex.js:318
+msgid "Coming up"
+msgstr ""
+
+#: lib/songIndex.js:318
+msgid "Up next"
+msgstr ""
+
+#: lib/songIndex.js:322
+msgid "1 song ahead of it"
+msgstr ""
+
+#: lib/songIndex.js:322
+msgid "%s songs ahead of it"
+msgstr ""
+
+#: lib/songIndex.js:328
+msgid "better lyrics"
+msgstr ""
+
+#: lib/songIndex.js:328
+msgid "lyrics"
+msgstr ""
+
+#: lib/songIndex.js:328
+msgid "visual"
+msgstr ""
+
+#: lib/songIndex.js:328
+msgid "beats"
+msgstr ""
+
+#: lib/songIndex.js:328
+msgid "samples"
+msgstr ""
+
+#: lib/songIndex.js:331
+msgid "Preparing its %s"
+msgstr ""
+
+#: lib/songIndex.js:333
+msgid "Failed on its %s: %s"
+msgstr ""
+
+#: lib/songIndex.js:333 lib/songIndex.js:356
+msgid "No reason recorded"
+msgstr ""
+
+#: lib/songIndex.js:341
+msgid "Lyrics match: %s of %s words"
+msgstr ""
+
+#: lib/songIndex.js:342
+msgid "Prepared, with no lyrics"
+msgstr ""
+
+#: lib/songIndex.js:342
+msgid "No record of where these lyrics came from"
+msgstr ""
+
+#: lib/songIndex.js:350
+msgid "Settings says why, under Lyrics and songs"
+msgstr ""
+
+#: lib/songIndex.js:350
+msgid "Waiting on YouTube or lrclib, then it carries on"
+msgstr ""
+
+#: lib/songIndex.js:359
+msgid "YouTube has nothing by this name and length. Closest: %s. Swell looks again later"
+msgstr ""
+
+#: lib/songIndex.js:361
+msgid "YouTube has nothing by this name and length. Swell looks again later"
+msgstr ""
+
+#: lib/songIndex.js:364
+msgid "Swell doesn't look for this artist's lyrics or prepare their songs. Add them in Settings, or play the song"
+msgstr ""
+
+#: lib/songIndex.js:365
+msgid "Paused on battery, before it got to this song"
+msgstr ""
+
+#: lib/songIndex.js:366
+msgid "It hadn't got to this song. It carries on the next time Swell runs"
+msgstr ""
+
+#: lib/songIndex.js:370
+msgid "Not coming: past the 50 songs Swell prepares for one artist"
+msgstr ""
+
+#: lib/songIndex.js:371
+msgid "Not coming: lrclib's words for it run past its end, so the length there is wrong"
+msgstr ""
+
+#: lib/songIndex.js:372
+msgid "Not coming by itself: Deezer, Apple and lrclib don't list it for this artist. Play it for 30 s with Prepare songs I play on"
+msgstr ""
+
+#: prefs.js:18
+msgid "Storage"
+msgstr ""
+
+#: prefs.js:20
+msgid "Your artists' songs then get it done again, %s per song. Other songs go without."
+msgstr ""
+
+#: prefs.js:21
+msgid "minutes of CPU"
+msgstr ""
+
+#: prefs.js:23
+msgid "Word timing"
+msgstr ""
+
+#: prefs.js:23
+msgid "Without it, a song uses lrclib's timing"
+msgstr ""
+
+#: prefs.js:23
+msgid "%s Timing done by hand on lrclib stays."
+msgstr ""
+
+#: prefs.js:24
+msgid "Visual analysis"
+msgstr ""
+
+#: prefs.js:24
+msgid "Without it, a song's background only follows what's heard"
+msgstr ""
+
+#: prefs.js:25
+msgid "Beats"
+msgstr ""
+
+#: prefs.js:25
+msgid "Used when a song's background is planned"
+msgstr ""
+
+#: prefs.js:25
+msgid "half a minute of CPU"
+msgstr ""
+
+#: prefs.js:26
+msgid "Sample matches"
+msgstr ""
+
+#: prefs.js:26
+msgid "Without them, a song shows no samples"
+msgstr ""
+
+#: prefs.js:27
+msgid "Kept vocal stems"
+msgstr ""
+
+#: prefs.js:27
+msgid "Without them, Find samples downloads and separates the song again"
+msgstr ""
+
+#: prefs.js:27
+msgid "Find samples will download and separate each song again."
+msgstr ""
+
+#: prefs.js:28
+msgid "Models and tools"
+msgstr ""
+
+#: prefs.js:28
+msgid "Shared by every song. Removing prepared-song data above takes these too"
+msgstr ""
+
+#: prefs.js:35 prefs.js:40
+msgid "Clear"
+msgstr ""
+
+#: prefs.js:38
+msgid "Clear %s?"
+msgstr ""
+
+#: prefs.js:39 prefs.js:260
+msgid "Cancel"
+msgstr ""
+
+#: prefs.js:64
+msgid "%s in all"
+msgstr ""
+
+#: prefs.js:82 songIndexPage.js:170
+msgid "Songs"
+msgstr ""
+
+#: prefs.js:82
+msgid "Every song by your artists, what state its lyrics are in, and the links for fixing them"
+msgstr ""
+
+#: prefs.js:87
+msgid "Pill"
+msgstr ""
+
+#: prefs.js:91
+msgid "Show the current lyric"
+msgstr ""
+
+#: prefs.js:91
+msgid "Otherwise the pill shows the title"
+msgstr ""
+
+#: prefs.js:96
+msgid "Audio-reactive background"
+msgstr ""
+
+#: prefs.js:97
+msgid "Analyzes speaker output in a separate process while a song that isn't prepared plays. Nothing is stored. Off means a still background and no capture."
+msgstr ""
+
+#: prefs.js:102
+msgid "Background status"
+msgstr ""
+
+#: prefs.js:102 prefs.js:104
+msgid "Nothing has played yet"
+msgstr ""
+
+#: prefs.js:108
+msgid "Contours"
+msgstr ""
+
+#: prefs.js:108
+msgid "Dithered"
+msgstr ""
+
+#: prefs.js:108
+msgid "Smooth"
+msgstr ""
+
+#: prefs.js:108
+msgid "Cells"
+msgstr ""
+
+#: prefs.js:109
+msgid "Background look"
+msgstr ""
+
+#: prefs.js:118
+msgid "Save power on battery"
+msgstr ""
+
+#: prefs.js:118
+msgid "On battery or in power saver, the pill's background redraws 15 times a second"
+msgstr ""
+
+#: prefs.js:122
+msgid "Accent color from album art"
+msgstr ""
+
+#: prefs.js:122
+msgid "Your own accent color comes back when this is off"
+msgstr ""
+
+#: prefs.js:126
+msgid "Pill width"
+msgstr ""
+
+#: prefs.js:130
+msgid "Players"
+msgstr ""
+
+#: prefs.js:130
+msgid "Players seen recently. Switch one off and the pill ignores it. Media forwarded from another device only shows when nothing on this computer can."
+msgstr ""
+
+#: prefs.js:134
+msgid "Forwarded from another device"
+msgstr ""
+
+#: prefs.js:149
+msgid "None yet"
+msgstr ""
+
+#: prefs.js:151
+msgid "Sync"
+msgstr ""
+
+#: prefs.js:154
+msgid "Lyric offset (ms)"
+msgstr ""
+
+#: prefs.js:155
+msgid "Positive shows lines earlier. If lines come before you hear them, as with Bluetooth headphones, try a negative value."
+msgstr ""
+
+#: prefs.js:162
+msgid "Lyrics and songs"
+msgstr ""
+
+#: prefs.js:163
+msgid "Listing an artist saves their lyrics, so they show instantly and offline: one search every couple of seconds in the background, carrying on after a restart. A prepared song also plays with word timing, and its background moves with it. Its audio comes from yt-dlp, and it all runs on this computer at idle priority, minutes of CPU per song."
+msgstr ""
+
+#: prefs.js:166
+msgid "Lyrics are on, from lrclib.net"
+msgstr ""
+
+#: prefs.js:167
+msgid "Lyrics"
+msgstr ""
+
+#: prefs.js:171
+msgid "Artists, separated by commas"
+msgstr ""
+
+#: prefs.js:174
+msgid "A song played for 30 s gets prepared, so next time it starts instantly"
+msgstr ""
+
+#: prefs.js:175
+msgid "Prepares songs by the artists above"
+msgstr ""
+
+#: prefs.js:176
+msgid "Prepare songs I play"
+msgstr ""
+
+#: prefs.js:177
+msgid "Prepare my artists"
+msgstr ""
+
+#: prefs.js:202
+msgid "Turn on prepared songs?"
+msgstr ""
+
+#: prefs.js:203
+msgid "This downloads about %s once and keeps about %s: yt-dlp, separation models, and a speech model for word timing. It all runs on this computer, and your songs stay here."
+msgstr ""
+
+#: prefs.js:205
+msgid "Not now"
+msgstr ""
+
+#: prefs.js:206
+msgid "Download"
+msgstr ""
+
+#: prefs.js:254 songIndexPage.js:433
+msgid "Copied"
+msgstr ""
+
+#: prefs.js:258
+msgid "Copy"
+msgstr ""
+
+#: prefs.js:259 songIndexPage.js:409
+msgid "Try again"
+msgstr ""
+
+#: prefs.js:273
+msgid "Remove prepared-song data and downloads"
+msgstr ""
+
+#: prefs.js:273
+msgid "Deletes prepared songs, play counts and everything setup downloaded"
+msgstr ""
+
+#: prefs.js:274 prefs.js:285
+msgid "Remove"
+msgstr ""
+
+#: prefs.js:281
+msgid "Remove prepared songs and their downloads?"
+msgstr ""
+
+#: prefs.js:282
+msgid "Songs will need preparing again, and turning this back on downloads everything again. Saved lyrics stay."
+msgstr ""
+
+#: prefs.js:284
+msgid "Keep"
+msgstr ""
+
+#: prefs.js:293
+msgid "Removing"
+msgstr ""
+
+#: prefs.js:301
+msgid "Removed"
+msgstr ""
+
+#: prefs.js:385
+msgid "Keep preparing on battery"
+msgstr ""
+
+#: prefs.js:385
+msgid "Above 30% charge. Otherwise searching and preparing pause until you plug in"
+msgstr ""
+
+#: prefs.js:388
+msgid "Count plays per artist"
+msgstr ""
+
+#: prefs.js:388
+msgid "Stored only on this computer. The top artists join the list above"
+msgstr ""
+
+#: prefs.js:391
+msgid "Higher quality separation"
+msgstr ""
+
+#: prefs.js:391
+msgid "Voc_FT instead of HTD_11k: slower, cleaner vocals"
+msgstr ""
+
+#: prefs.js:395
+msgid "Keep vocal stems"
+msgstr ""
+
+#: prefs.js:395
+msgid "Audio is otherwise deleted once a song is done"
+msgstr ""
+
+#: prefs.js:398
+msgid "Size cap (GB)"
+msgstr ""
+
+#: songIndexPage.js:126
+msgid "Other ways to open it"
+msgstr ""
+
+#: songIndexPage.js:143
+msgid "Listen on Splice"
+msgstr ""
+
+#: songIndexPage.js:145
+msgid "The pack on Splice"
+msgstr ""
+
+#: songIndexPage.js:147
+msgid "1 other export of this take"
+msgstr ""
+
+#: songIndexPage.js:147
+msgid "%s other exports of this take"
+msgstr ""
+
+#: songIndexPage.js:179
+msgid "Find an artist"
+msgstr ""
+
+#: songIndexPage.js:191
+msgid "Counting plays is off, so artists you only played aren't here. It's under Lyrics and songs."
+msgstr ""
+
+#: songIndexPage.js:310
+msgid "No artists yet"
+msgstr ""
+
+#: songIndexPage.js:311
+msgid "List your artists in Settings under Lyrics and songs, or turn on Count plays or Prepare songs I play. Artists show up here once there's something on this computer about them."
+msgstr ""
+
+#: songIndexPage.js:322
+msgid "Still looking for this artist's songs and albums"
+msgstr ""
+
+#: songIndexPage.js:354
+msgid "No songs here yet"
+msgstr ""
+
+#: songIndexPage.js:355
+msgid "Deezer, Apple and lrclib don't list anything under this name so far."
+msgstr ""
+
+#: songIndexPage.js:355
+msgid "Add this artist to your list in Settings to list their songs."
+msgstr ""
+
+#: songIndexPage.js:359
+msgid "What isn't prepared here isn't coming: this artist isn't on your list in Settings."
+msgstr ""
+
+#: songIndexPage.js:360
+msgid "What isn't prepared here isn't coming: Prepare my artists is off in Settings, under Lyrics and songs."
+msgstr ""
+
+#: songIndexPage.js:361
+msgid "Couldn't read which songs are coming up. Trying again in a moment."
+msgstr ""
+
+#: songIndexPage.js:367
+msgid "Singles"
+msgstr ""
+
+#: songIndexPage.js:367
+msgid "Other songs"
+msgstr ""
+
+#: songIndexPage.js:369
+msgid "EP"
+msgstr ""
+
+#: songIndexPage.js:399
+msgid "Prepared here"
+msgstr ""
+
+#: songIndexPage.js:409
+msgid "Tries every failed song again"
+msgstr ""
+
+#: songIndexPage.js:421
+msgid "Copy LRC"
+msgstr ""
+
+#: songIndexPage.js:421
+msgid "The timed lines, for pasting into the synced box on lrclibup"
+msgstr ""
+
+#: songIndexPage.js:422 ui/pill.js:269
+msgid "More"
+msgstr ""
+
+#: songIndexPage.js:433
+msgid "No timed lines in this one"
+msgstr ""
+
+#: songIndexPage.js:445
+msgid "1 weak match, likely chance"
+msgstr ""
+
+#: songIndexPage.js:445
+msgid "%s weak matches, likely chance"
+msgstr ""
+
+#: songIndexPage.js:446
+msgid "No confident match."
+msgstr ""
+
+#: songIndexPage.js:449
+msgid "No samples found"
+msgstr ""
+
+#: songIndexPage.js:449
+msgid "Phrases under about 5 s, and chops of a note or two, can't be found."
+msgstr ""
+
+#: songIndexPage.js:453
+msgid "Sample search queued"
+msgstr ""
+
+#: songIndexPage.js:458
+msgid "Sample search failed: %s"
+msgstr ""
+
+#: songIndexPage.js:467
+msgid "Find samples"
+msgstr ""
+
+#: songIndexPage.js:469
+msgid "Downloads the sample index first, 27 MB, once."
+msgstr ""
+
+#: songIndexPage.js:470
+msgid "Uses the vocal stem you kept"
+msgstr ""
+
+#: songIndexPage.js:470
+msgid "The audio isn't kept, so this downloads and separates it again: minutes of CPU"
+msgstr ""
+
+#: songIndexPage.js:471
+msgid "Needs prepared songs set up, under Lyrics and songs"
+msgstr ""
+
+#: songIndexPage.js:478
+msgid "Asked"
+msgstr ""
+
+#: ui/pill.js:194 ui/pill.js:205
+msgid "Music pill"
+msgstr ""
+
+#: ui/pill.js:267
+msgid "Previous track"
+msgstr ""
+
+#: ui/pill.js:268
+msgid "Next track"
+msgstr ""
+
+#: ui/pill.js:307
+msgid "Position"
+msgstr ""
+
+#: ui/pill.js:345
+msgid "Swell settings"
+msgstr ""
+
+#: ui/pill.js:370
+msgid "No lyrics for this song yet."
+msgstr ""
+
+#: ui/pill.js:1080
+msgid "Synced word by word"
+msgstr ""
+
+#: ui/pill.js:1080
+msgid "Synced line by line"
+msgstr ""
+
+#: ui/pill.js:1084
+msgid "timed on this computer from the song itself."
+msgstr ""
+
+#: ui/pill.js:1084
+msgid "from lrclib.net."
+msgstr ""
+
+#: ui/pill.js:1087
+msgid "Lyrics without timing, from lrclib.net."
+msgstr ""
+
+#: ui/pill.js:1089
+msgid "Instrumental"
+msgstr ""
+
+#: ui/pill.js:1090
+msgid "lrclib.net lists this song as instrumental."
+msgstr ""
+
+#: ui/pill.js:1094
+msgid "No lyrics found for this song"
+msgstr ""
+
+#: ui/pill.js:1095
+msgid "lrclib.net has no lyrics for this song."
+msgstr ""
+
+#: ui/pill.js:1103
+msgid "lrclib is busy, still trying"
+msgstr ""
+
+#: ui/pill.js:1103
+msgid "Looking for lyrics"
+msgstr ""
+

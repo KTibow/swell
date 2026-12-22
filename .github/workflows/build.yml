@@ -1,0 +1,47 @@
+# Tests every push and builds the zip. A tag like v0.2.0 also makes a release with it, as swell.zip.
+name: build
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    container: debian:13      # GNOME 48's gjs, the oldest one Swell runs on
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl ffmpeg gettext git gir1.2-gdkpixbuf-2.0 gir1.2-pango-1.0 \
+            gir1.2-soup-3.0 gjs glib-networking libglib2.0-bin make procps python3 python3-numpy
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: make test
+      - run: make zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: swell
+          path: build/*.shell-extension.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: zip
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag and metadata.json agree on the version
+        run: test "v$(jq -r '."version-name"' src/metadata.json)" = "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v8
+        with:
+          name: swell
+      - run: |
+          mv ./*.shell-extension.zip swell.zip
+          gh release create "$GITHUB_REF_NAME" swell.zip --title "Swell ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

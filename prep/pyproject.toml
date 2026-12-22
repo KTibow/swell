@@ -1,0 +1,21 @@
+[project]
+name = "swell-prep"
+version = "0.1.0"
+license = "GPL-2.0-or-later"
+description = "Prepares songs for the Swell GNOME extension: separation, word alignment, precomputed visuals. Runs on your machine."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "onnxruntime>=1.20", "tokenizers>=0.15,<1"]
+
+[project.optional-dependencies]
+# Faster separation on x86. Not for ARM.
+openvino = ["openvino>=2024.4"]
+
+[project.scripts]
+swell-prep = "swell_prep.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["swell_prep"]

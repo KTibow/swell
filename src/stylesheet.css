@@ -1,0 +1,113 @@
+/* The pill and card sit on the Swell shader, which caps its own lightness, so text is always white with alpha.
+   Sizes are px on purpose: the shape around them is px too. */
+
+.swell-slot { padding: 0; margin: 0; background: none; box-shadow: none; }
+.swell-slot:hover, .swell-slot:active, .swell-slot:focus, .swell-slot:checked { background: none; box-shadow: none; }
+.swell-focus-ring { border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 99px; }
+
+.swell-pill-label {
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.swell-art {
+    border-radius: 12px;
+    background-size: cover;
+}
+
+.swell-title { color: #fff; font-size: 15px; font-weight: 700; }
+.swell-artist { color: rgba(255, 255, 255, 0.72); font-size: 13px; font-weight: 400; }
+
+/* Rows have no padding of their own: lyricsView.js insets the text and sets each row's height exactly. */
+.swell-line {
+    padding: 0;
+    margin: 0;
+    border-radius: 12px;
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: #fff;
+    text-align: left;
+}
+.swell-line:hover { background-color: rgba(255, 255, 255, 0.07); }
+.swell-line:focus { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55); }
+.swell-line:active { background-color: rgba(255, 255, 255, 0.14); }
+
+.swell-fly-lyric {
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.swell-placeholder { color: rgba(255, 255, 255, 0.78); font-size: 15px; font-weight: 500; }
+.swell-plain { color: rgba(255, 255, 255, 0.86); font-size: 15px; font-weight: 500; }
+
+.swell-transport {
+    padding: 6px;
+    border-radius: 99px;
+    color: #fff;
+    background: none;
+    border: none;
+    box-shadow: none;
+}
+.swell-transport StIcon { icon-size: 18px; color: #fff; }
+.swell-transport:hover { background-color: rgba(255, 255, 255, 0.14); }
+.swell-transport:active { background-color: rgba(255, 255, 255, 0.24); }
+.swell-transport:focus { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6); }
+.swell-transport:insensitive { color: rgba(255, 255, 255, 0.35); }
+
+/* Top right of the card: skip back, skip, more. Quiet until hovered. */
+.swell-controls { spacing: 2px; }
+.swell-mini { padding: 7px; }
+.swell-mini StIcon { icon-size: 16px; color: rgba(255, 255, 255, 0.82); }
+.swell-mini:hover StIcon, .swell-mini:checked StIcon { color: #fff; }
+.swell-mini:checked { background-color: rgba(255, 255, 255, 0.18); }
+
+/* The pause or play symbol a click on the card flashes. */
+.swell-tap {
+    icon-size: 40px;
+    color: #fff;
+    padding: 18px;
+    border-radius: 99px;
+    background-color: rgba(0, 0, 0, 0.22);
+}
+
+/* The more sheet, over the lyrics. */
+.swell-sheet {
+    margin: 2px 12px 0 12px;
+    padding: 14px 8px 8px 8px;
+    border-radius: 18px;
+    background-color: rgba(0, 0, 0, 0.40);
+    spacing: 2px;
+}
+.swell-sheet-text { color: rgba(255, 255, 255, 0.78); font-size: 13px; padding: 0 10px 10px 10px; }
+.swell-sheet-item {
+    padding: 9px 10px;
+    border-radius: 12px;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    background: none;
+    border: none;
+    box-shadow: none;
+    text-align: left;
+}
+.swell-sheet-item:hover { background-color: rgba(255, 255, 255, 0.10); }
+.swell-sheet-item:active { background-color: rgba(255, 255, 255, 0.18); }
+.swell-sheet-item:focus { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.6); }
+.swell-sheet-icon { icon-size: 16px; color: rgba(255, 255, 255, 0.82); }
+
+.swell-seek {
+    /* Drawn by seekBar.js. The handle radius is the hovered bar's inset from the allocation, (36 - 32) / 2, so the
+       value tracks the pointer from one end of the bar to the other; the unit tells the drawing what a logical
+       pixel is at the current scale. */
+    -slider-handle-radius: 2px;
+    -swell-unit: 1px;
+    -barlevel-height: 4px;
+    -barlevel-background-color: rgba(255, 255, 255, 0.17);
+    -barlevel-active-background-color: rgba(255, 255, 255, 0.94);
+    -barlevel-overdrive-color: rgba(255, 255, 255, 0.94);
+}
+
+

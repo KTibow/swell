@@ -1,0 +1,106 @@
+// The order songs get prepared in. Nothing keeps this order: it's worked out again from what's on disk before each song. Pure JS: core/prepWork.js reads the disk.
+import {catalogTracks} from './albumCatalog.js';
+import {songAliases, songTier, tailKeys, tailProbes} from './matching.js';
+import {SAME_UPLOAD_TOLERANCE_S} from './sidecarFormat.js';
+
+const near = (a, b) => !a || !b || Math.abs(a - b) <= SAME_UPLOAD_TOLERANCE_S;
+
+export const lyricRank = rec => (rec?.hasWordSync && rec.lyricsfile ? 3 : rec?.syncedLyrics ? 2 : rec?.plainLyrics ? 1 : 0);
+
+// Songs found by any credit and name at a length that fits, which is what makes two listings one song. The names are the ones a sidecar is filed under.
+export class SongSet {
+    constructor(songs = []) {
+        this.byAlias = new Map();
+        songs.forEach(s => this.add(s));
+    }
+
+    // Under another listing's name too, once that's known to be the same song.
+    add(song, {artist, title} = song) {
+        for (const key of [...songAliases(artist, title), ...tailKeys(artist, title)])
+            this.byAlias.set(key, (this.byAlias.get(key) ?? new Set()).add(song));
+    }
+
+    // Every length of it.
+    named({artist, title}) {
+        return [...new Set([...songAliases(artist, title), ...tailProbes(artist, title)].flatMap(key => [...this.byAlias.get(key) ?? []]))];
+    }
+
+    get(song) {
+        return this.named(song).find(s => near(s.duration, song.duration)) ?? null;
+    }
+}
+
+// All of one artist's songs in the order they're due, prepared or not: what's been done keeps its place, so the limit and the turns below don't shift as songs
+// get done. Their own songs, then features, then other versions, and a remix never goes ahead of an original even if the original is only on lrclib. Within those,
+// the discography in order, then what only lrclib or yt-dlp knows, best lyrics first. The limit is on the total, and only that second kind stops at it.
+// What isn't coming is last, with why: past the limit, and left, the listings that already say so. on says which release it goes under on the artist's tab, and
+// names has every listing it was folded from.
+export function artistSongs(artist, releases, records, uploads, limit, left = []) {
+    const tracks = catalogTracks(releases ?? [], artist).map(({release, ...t}, n) => ({...t, group: artist, on: {[artist]: {...release, n}}, names: []}));
+    const released = new SongSet(tracks), songs = new SongSet(tracks);
+    const extras = [];
+    const place = ({names = [], ...song}) => {
+        let covers = songs.get(song);
+        if (!covers) {
+            // A released track's name at some other length: a real cut, or a number someone's client made up. Only YouTube can say.
+            covers = {...song, group: artist, on: {[artist]: null}, names: [], ...(released.named(song).length ? {unconfirmed: true} : {})};
+            extras.push(covers);
+        } else {
+            if (!song.why && lyricRank(song.record) > lyricRank(covers.record))
+                covers.record = song.record;
+            // An upload yt-dlp already found is one look when its turn comes, instead of a search for it.
+            if (song.video && !covers.video)
+                covers.video = song.video;
+        }
+        covers.names.push(...names);
+        [song, ...names].forEach(n => songs.add(covers, n));
+    };
+    const listing = ({song, tier, why, ...record}) => ({artist: record.artistName, title: record.trackName, duration: record.duration ?? 0, tier, record, names: song.names, ...(why ? {why} : {})});
+    records.map(listing).forEach(place);
+    for (const u of uploads ?? [])
+        place({artist: u.artist, title: u.title, duration: u.duration ?? 0, tier: songTier({title: u.title, artist: u.artist}, artist), ...(u.video ? {video: u.video} : {})});
+    // Some client publishes a growing number as a song's length, so one song turns up at 46, 85, 119 s... (see lrclib issue 140). Three or more lengths
+    // of one name is that, not three cuts, and the first listing is the one from before it happened.
+    for (const cuts of extras.map(e => songs.named(e)).filter(all => all.length > 2)) {
+        const first = cuts.reduce((a, b) => ((b.record?.id ?? Infinity) < (a.record?.id ?? Infinity) ? b : a));
+        cuts.filter(e => e !== first && extras.includes(e)).forEach(e => {
+            e.unconfirmed = true;
+        });
+    }
+    // Sorted by more than the tier before it's cut, so the limit keeps originals over a pile of well-synced remixes.
+    extras.sort((a, b) => a.tier - b.tier || lyricRank(b.record) - lyricRank(a.record));
+    const line = [...tracks, ...extras.splice(0, Math.max(0, limit - tracks.length))].sort((a, b) => a.tier - b.tier);
+    extras.forEach(e => {
+        e.why = 'over';
+    });
+    left.map(listing).forEach(place);
+    return [...line, ...extras];
+}
+
+// Everyone's first song, then everyone's second. By a song's place in the artist's whole list and not among those left: worked out afresh each time, the artist
+// who just had a turn would otherwise be first again, and finish before anyone else started.
+export function takeTurns(lists) {
+    return lists.flatMap((songs, who) => songs.map((song, turn) => ({song, turn, who})))
+        .sort((a, b) => a.turn - b.turn || a.who - b.who)
+        .map(x => x.song);
+}
+
+// Songs held back by a network or lrclib problem go behind the others, longest wait first, so one bad download can't hold up the rest.
+export const backOfTheLine = songs => [...songs.filter(s => !s.deferred), ...songs.filter(s => s.deferred).sort((a, b) => a.deferred - b.deferred)];
+
+// What a prepared song's lyrics were built from, on the same scale as lyricRank. An instrumental is never rebuilt for lyrics, so it's out of reach.
+export function builtRank(sidecar) {
+    if (sidecar.instrumental)
+        return Infinity;
+    return /word sync/.test(sidecar.origin ?? '') ? 3 : /line sync/.test(sidecar.origin ?? '') ? 2 : /plain/.test(sidecar.origin ?? '') ? 1 : 0;
+}
+
+// Whether this listing is worth preparing a song again for. Having been built from this very listing settles it, whatever came of it.
+export const worthRebuilding = (sidecar, rec) => !!rec && !rec.instrumental && rec.id !== sidecar.lrclib?.id && lyricRank(rec) > builtRank(sidecar);
+
+// A prepared song lrclib may have something better for by now: anything short of word timing done by hand. Its chip says "Check this" or "No lyrics".
+export function worthAskingAgain(s) {
+    if (s.instrumental)
+        return false;
+    return !/word sync/.test(s.origin ?? '');
+}
