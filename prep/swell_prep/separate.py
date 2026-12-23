@@ -100,11 +100,16 @@ def separate(x, core, sung=None):
     for i in range(0, x.shape[-1], core.chunk):
         if sung is not None and not any(a < (i + core.chunk) / SR + 0.1 and b > i / SR - 0.1 for a, b in sung):
             continue
-        part = x[:, i:i + core.chunk]
+        # The last chunk is a whole one too, starting early: these models can make deafening noise out of a sliver of sound and then nothing.
+        start = max(0, min(i, x.shape[-1] - core.chunk))
+        part = x[:, start:start + core.chunk]
         n = part.shape[-1]
         if n < core.chunk:
             part = np.pad(part, ((0, 0), (0, core.chunk - n)), mode="reflect" if n > core.chunk // 2 + 1 else "constant")
-        out[:, i:i + n] = core(np.ascontiguousarray(part))[:, :n]
+        voice = core(np.ascontiguousarray(part))[:, :n]
+        # Far louder than the song itself, or not a number: that isn't a voice. Music that stops just after a chunk starts can do it.
+        if np.abs(voice).max() <= 2 * np.abs(part).max():
+            out[:, i:start + n] = voice[:, i - start:]
     return out
 
 

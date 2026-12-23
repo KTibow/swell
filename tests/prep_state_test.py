@@ -793,6 +793,24 @@ eq("an upload a listing named, that fits: one look and no search", (fetch.find_k
 calls.clear()
 fetch._run = fake_run({"song1234567": {**art, "duration": 300}, "music.youtube.com": {"entries": []}, "ytsearch": {"entries": [{**art, "id": "other123456"}]}})
 eq("one that doesn't fit: a search", fetch.find_known("song1234567", "Disphing", "incentive", 217)["id"], "other123456")
+own = {**art, "id": "own12345678", "channel": "Disphing", "description": "Provided to YouTube by DistroKid", "duration": 219}
+fetch._run = fake_run({"music.youtube.com": {"entries": [{"id": "own12345678", "title": "incentive"}]}, "own12345678": own,
+                       "ytsearch": {"entries": [{"id": "lyrics12345", "title": "Disphing - incentive (Lyrics)", "channel": "Someone", "duration": 217}]}})
+eq("the release on the artist's own channel, over someone's lyric video nearer in length", fetch.find("Disphing", "incentive", 217)["id"], "own12345678")
+# What yt-dlp makes of a removed video when it's told not to mind missing formats: a page with nothing on it, and no error.
+bare = lambda why: lambda args, timeout=600: types.SimpleNamespace(returncode=0, stdout=json.dumps({"id": "gone1234567", "title": "youtube video #gone1234567"}),
+                                                                   stderr=f"WARNING: [youtube] {why}\nWARNING: No video formats found!\n")
+real_subprocess, real_ytdlp = fetch.subprocess, fetch._ytdlp
+fetch._run, fetch._ytdlp = real_run, lambda: ["yt-dlp"]
+def says(why):
+    fetch.subprocess = types.SimpleNamespace(run=lambda cmd, **kw: bare(why)(cmd))
+    try:
+        return fetch.upload("gone1234567")
+    except fetch.Blocked:
+        return "blocked"
+eq("a removed upload is gone", says("Video unavailable. This video has been removed by the uploader"), None)
+eq("being turned away isn't", says("Sign in to confirm you’re not a bot"), "blocked")
+fetch.subprocess, fetch._ytdlp = real_subprocess, real_ytdlp
 fetch._run = real_run
 
 # One search with nothing usable, while searches for songs found before still work: that song's answer, not a broken yt-dlp.

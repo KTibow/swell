@@ -453,6 +453,15 @@ whole, some = separate.separate(noise, core), separate.separate(noise, core, [(1
 eq("a chunk with a word, or within a tenth of a second of one, is as in a full run and the others have no voice",
    [bool((some[:, i * separate.SR:(i + 1) * separate.SR] == whole[:, i * separate.SR:(i + 1) * separate.SR]).all()) if some[:, i * separate.SR:(i + 1) * separate.SR].any() else None for i in range(6)],
    [None, True, True, None, None, None])
+fed = []
+core = lambda x: (fed.append(x), x * 2)[1]
+core.chunk = separate.SR
+eq("a song's last sliver is separated with what's before it, not alone in an empty chunk",
+   (bool((separate.separate(noise, core) == noise * 2).all()), len(fed), bool((fed[-1] == noise[:, -separate.SR:]).all())), (True, 6, True))
+made = iter([np.nan, 200, .1])
+blows_up = lambda x: np.full_like(x, next(made))
+blows_up.chunk = separate.SR
+eq("a chunk the model blows up on has no voice", [float(v) for v in separate.separate(noise[:, :separate.SR * 3], blows_up)[0, ::separate.SR].round(2)], [0, 0, float(np.float32(.1).round(2))])
 by_hand = "version: '1.0'\nlines:\n- text: 'I''d go: now'\n  start_ms: 500\n  end_ms: 9000\n  words:\n  - text: 'I''d '\n    start_ms: 500\n  - text: now\n    start_ms: 1200\nplain: |\n  I'd now\n"
 eq("words timed by hand have no ends", prep_mod.word_times({"lyricsfile": by_hand}), [(0.5, 1.2), (1.2, 5.2)])
 eq("a line without word times: none", prep_mod.word_times({"lyricsfile": by_hand.replace("plain:", "- text: and more\n  start_ms: 9500\n  end_ms: 9900\nplain:")}), None)

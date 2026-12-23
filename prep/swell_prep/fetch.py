@@ -19,6 +19,7 @@ import urllib.parse
 from .failures import YtdlpFailed, first_line
 
 BLOCK = re.compile(r"confirm you.re not a bot|HTTP Error 429|Too Many Requests|rate.limit", re.I)
+NOTHING = "No video formats found"
 VERSION = re.compile(r"\b(remix|remake|rmx|live|commentary|mix|edit|bootleg|flip|vip|instrumental|acapella|a cappella|"
                      r"slowed|sped up|nightcore|cover|karaoke|demo|version|paused|reprise)\b", re.I)
 SPLIT = re.compile(r"\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b|/|;|\+)\s*", re.I)
@@ -123,7 +124,8 @@ def _run(args, timeout=600):
     if not cmd:
         raise YtdlpFailed("yt-dlp isn't installed, and neither is uv to run it")
     r = subprocess.run([*cmd, "--no-playlist", *os.environ.get("YTDLP_ARGS", "").split(), *args], capture_output=True, text=True, timeout=timeout)
-    if r.returncode != 0 and BLOCK.search(r.stderr):
+    # A look at one video says it was turned away in a warning, and leaves with 0.
+    if (r.returncode != 0 or NOTHING in r.stderr) and BLOCK.search(r.stderr):
         raise Blocked(r.stderr.strip()[-200:])
     return r
 
@@ -176,8 +178,13 @@ def _watch(video):
 
 def _video(video, trace=None):
     """One upload's details, or {} if it's gone. Formats aren't needed to decide whether it's the song, so missing ones don't hide it: the
-    download says so instead, in its own words."""
-    return _json("--skip-download", "--ignore-no-formats-error", _watch(video), trace=trace, label=video)
+    download says so instead, in its own words. A removed one still gets a page, with a made-up title and no length."""
+    e = _json("--skip-download", "--ignore-no-formats-error", _watch(video), trace=trace, label=video)
+    if e and e.get("duration") is None:
+        if trace:
+            trace.add(f"  {label(e)}: no length")
+        return {}
+    return e
 
 
 def label(e):
@@ -262,15 +269,23 @@ def matches(artist, title, duration, e):
     return why_not(artist, title, duration, e) is None
 
 
-def _score(title, duration, e):
+def _official(artist, e):
+    """2 for an art track, the release itself: on a "- Topic" channel, or on the artist's own once they've claimed it. 1 for anything else on
+    the artist's own channel, 0 for someone else's."""
     ch = e.get("channel") or e.get("uploader") or ""
-    return ch.endswith(" - Topic"), _simple(title) in _simple(e.get("title")), -abs(e["duration"] - duration) if duration else 0
+    if ch.endswith(" - Topic") or (e.get("description") or "").startswith("Provided to YouTube by"):
+        return 2
+    return int(_name(ch) in {_name(a) for a in [artist, *SPLIT.split(artist)]} - {""})
+
+
+def _score(artist, title, duration, e):
+    return _official(artist, e), _simple(title) in _simple(e.get("title")), -abs(e["duration"] - duration) if duration else 0
 
 
 def _unbeatable(score, duration):
     """An art track of this title at this length: nothing further down a search would be preferred."""
-    topic, named, off = score
-    return topic and named and (not duration or off >= -SAME_CUT)
+    official, named, off = score
+    return official == 2 and named and (not duration or off >= -SAME_CUT)
 
 
 def find(artist, title, duration, named=None):
@@ -302,7 +317,7 @@ def find(artist, title, duration, named=None):
             if closest is None and duration and matches(artist, title, 0, e):
                 closest = f'"{e.get("title")}" by {e.get("channel") or e.get("uploader") or "?"}, {e["duration"]:.0f} s'
             return
-        score = _score(title, duration, e)
+        score = _score(artist, title, duration, e)
         if best is None or score > best[0]:
             best = (score, e)
 
