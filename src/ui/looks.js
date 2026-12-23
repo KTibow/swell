@@ -98,14 +98,18 @@ vec3 ink(vec2 h, vec4 slope){
   return c;
 }
 `, 0.75, 0.85),
-    // The height as it is, mixed as light is, with a little noise against banding.
+    // The height as it is, mixed as light is, with a little noise against banding. A smooth curve runs past the five colours without stopping at any:
+    // blending from each to the next would leave a flat step around every one.
     smooth: hills(`${HASH}
 vec3 lin(vec3 c){ return pow(c,vec3(2.2)); }
 vec3 ink(vec2 h, vec4 slope){
-  float y=smoothstep(0.2,0.8,h.y);
-  vec3 c=mix(lin(one[0]),lin(two[0]),y);
-  for(int i=1;i<5;i++) c=mix(c,mix(lin(one[i]),lin(two[i]),y),smoothstep(0.0,1.0,h.x+0.5-float(i)));
-  return pow(c,vec3(1.0/2.2))+(hash(floor(gl_FragCoord.xy))-0.5)/255.0;
+  float y=smoothstep(0.0,1.0,h.y), sum=0.0;
+  vec3 c=vec3(0.0);
+  for(int i=0;i<5;i++){
+    float d=abs(h.x-0.5-float(i)), e=max(2.0-d,0.0), w=d<1.0?2.0/3.0-d*d+0.5*d*d*d:e*e*e/6.0;
+    c+=w*mix(lin(one[i]),lin(two[i]),y); sum+=w;
+  }
+  return pow(c/sum,vec3(1.0/2.2))+(hash(floor(gl_FragCoord.xy))-0.5)/255.0;
 }
 `),
     cells,

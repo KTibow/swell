@@ -57,7 +57,7 @@ export function summarizeSidecar(doc, file) {
         album: m.lrclib?.album ?? m.youtube?.album ?? null,
         lrclib: m.lrclib?.id ? {id: m.lrclib.id, artist: m.lrclib.artist, title: m.lrclib.title} : null,
         videos: m.youtube?.ids ?? [],
-        origin: doc.made_by?.origin ?? null, lyricWords: doc.made_by?.lyric_words ?? null, matched: doc.made_by?.matched ?? null,
+        origin: doc.made_by?.origin ?? null, ends: !!doc.made_by?.ends, lyricWords: doc.made_by?.lyric_words ?? null, matched: doc.made_by?.matched ?? null,
         instrumental: l.instrumental === true,
         hasLyrics: typeof l.lyricsfile === 'string' || typeof l.lrc === 'string' || Array.isArray(l.lines),
         samples: doc.samples ?? null,

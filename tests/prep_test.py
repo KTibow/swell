@@ -50,7 +50,9 @@ eq("words keep their spacing", "".join(w["text"] for w in ls[1]["words"]), "a  b
 eq("a word ends where the next starts", ls[0]["words"][0]["end"], ls[0]["words"][1]["t"])
 eq("every word heard", (st["lyric_words"], st["matched"], st["placed"]), (4, 4, 0))
 ls, st = timed_by(force.force_lines, *heard, *[dict(l, t=l["t"] - 0.5, end=l["end"] - 0.5) for l in two])
-eq("a lyric that's early all along is moved, and its words are in its own clock", (near([st["offset"]], [0.5]), near(at(ls[1]), [4.54, 4.94])), (True, True))
+eq("a lyric that's early all along is moved to the audio's times", (near([st["offset"]], [0.5]), near([l["t"] for l in ls], [1.0, 5.0]), near(at(ls[1]), [5.04, 5.44])), (True, True, True))
+ls, st = timed_by(force.force_lines, *heard, *[dict(l, t=l["t"] + 1.5, end=l["end"] + 1.5) for l in [{"text": "", "t": -0.6, "end": 1.0}, *two]])
+eq("a late one too, but to no time before the song", (near([st["offset"]], [-1.5]), min(l["t"] for l in ls) >= 0, near(at(ls[2]), [5.04, 5.44])), (True, True, True))
 ls, st = timed_by(force.force_lines, *heard, {"text": "a x b", "t": 1.0, "end": 5.0}, two[1])
 eq("a word without labels sits between its neighbours, marked", ([w["placed"] for w in ls[0]["words"]], at(ls[0]) == sorted(at(ls[0]))), ([False, True, False], True))
 ls, st = timed_by(force.force_lines, *heard, {"text": "x y z", "t": 1.0, "end": 5.0})
@@ -370,8 +372,34 @@ p._beats = lambda mix: (ran.append("beats"), {"state": "done", "rhythm": {}})[1]
 p._process("A", "T", 1, "x", {}, os.path.join(d, "one.json"), d, {"t0": 0}, only=["beats"])
 eq("beats alone: nothing separated", (ran, wrote["only"], "beats" in wrote["doc"]), (["beats"], ["beats"], True))
 ran.clear()
-p._process("A", "T", 1, "x", {"hasWordSync": True, "lyricsfile": "timed by hand"}, os.path.join(d, "one.json"), d, {"t0": 0}, only=["words"])
-eq("words timed by hand alone: nothing separated", (ran, wrote["doc"]["lyrics"]), ([], {"lyricsfile": "timed by hand"}))
+# Words lrclib already has times for: they're given ends, and a line with a hole in it is timed again if that's heard better
+sings = lambda *spans: np.concatenate([np.full((2, separate.SR), 0.2 if any(a <= t < b for a, b in spans) else 0, np.float32) for t in range(12)], 1)
+separate.load_audio = lambda audio: sings((1, 3), (9, 11))
+def by_hand(second, order="{start}{words}"):
+    line = lambda words: "- text: 'x'\n" + order.format(start=f"  start_ms: {words[0][1]}\n", words="  words:\n" + "".join(f"  - text: '{w}'\n    start_ms: {t}\n" for w, t in words))
+    return "version: '1.0'\nlines:\n" + line([("I''d ", 1000), ("go", 2000)]) + line(second) + "plain: |\n  x\n"
+def redone(text):
+    ran.clear()
+    p._process("A", "T", 1, "x", {"hasWordSync": True, "lyricsfile": text}, os.path.join(d, "one.json"), d, {"t0": 0}, only=["words"])
+    out = [list(zip(l["words"], l["starts"])) for l in prep_mod.hand_words(wrote["doc"]["lyrics"]["lyricsfile"])]
+    return out, prep_mod.word_times(wrote["doc"]["lyrics"])
+for order in ("{start}{words}", "{words}{start}"):
+    lines, times = redone(by_hand([("so ", 9000), ("now", 10000)], order))
+    eq("words timed by hand keep their starts, and end when the voice does", (ran, lines, [round(b, 1) for _, b in times]),
+       (["separated"], [[("I'd ", 1), ("go", 2)], [("so ", 9), ("now", 10)]], [2, 3, 10, 11]))
+real_time, asked, clearer = p._time_words, [], True
+p._time_words = lambda wav, lines, loud: (asked.extend(l["t"] for l in lines) or [dict(l, better=clearer, words=[{"t": 9.2, "end": 9.5}, {"t": 9.5, "end": 10.1}, {"t": 10.1, "end": 11}]) for l in lines], {})
+for order in ("{start}{words}", "{words}{start}"):
+    lines, times = redone(by_hand([("so ", 4000), ("very ", 9000), ("now", 10000)], order))
+    eq("a word over 4 s before the next: that line is timed again", (lines, times[2:]), ([[("I'd ", 1), ("go", 2)], [("so ", 9.2), ("very ", 9.5), ("now", 10.1)]], [(9.2, 9.5), (9.5, 10.1), (10.1, 11)]))
+eq("and looked for where most of its words are", asked[:2], [1, 9])
+clearer = False
+eq("unless its own times are heard as well", redone(by_hand([("so ", 4000), ("very ", 9000), ("now", 10000)]))[0][1], [("so ", 4), ("very ", 9), ("now", 10)])
+heard = np.full((200, 2), -5.0)
+heard[100, 0] = heard[110, 1] = 6.0
+eq("heard better: where the labels score, by the words that are far apart",
+   [force.better(heard, [[0], [1]], theirs, ours) for theirs, ours in (([3, 8.8], [8, 8.8]), ([8, 8.8], [3, 8.8]), ([8.2, 8.8], [8, 8.8]), ([3, 4], [5, 6]))], [True, False, False, False])
+p._time_words, separate.load_audio = real_time, lambda audio: np.zeros((2, separate.SR), np.float32)
 # The background alone, of a song whose words are timed: only where they're sung
 one, plan = os.path.join(d, "one.json"), prep_mod.background
 prep_mod.background = lambda *a: "planned"

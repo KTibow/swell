@@ -56,11 +56,16 @@ eq('lf hasWords', lf.hasWords, true);
 {
     const line = (end, word) => parseLyricsfile(`version: "1.0"\nlines:\n  - text: one\n    start_ms: 1000\n    end_ms: ${end}\n${word}  - text: next\n    start_ms: 60000\n`).lines[0].end;
     const sung = end => `    words:\n      - text: one\n        start_ms: 1000\n        end_ms: ${end}\n`;
-    eq("lf: a prepared song's line doesn't stay up until the next one", line(60000, sung(1700)), 3000);
-    eq('lf: but it lasts as long as its last word does', line(60000, sung(3500)), 3500);
+    eq("lf: a prepared song's line doesn't stay up until the next one", line(60000, sung(1700)), 2100);
+    eq('lf: but as long as its last word lasts, and a moment more', line(60000, sung(3500)), 3900);
     eq('lf: and so is one for a line without words', line(1700, ''), 1700);
     const gap = parseLyricsfile('version: "1.0"\nlines:\n  - text: one\n    start_ms: 1000\n    words:\n      - text: one\n        start_ms: 1000\n  - text: "[Instrumental]"\n    start_ms: 30000\n  - text: next\n    start_ms: 60000\n');
     eq("lf: a break far off doesn't hold a line with words", gap.lines.map(l => l.end), [3000, 63000]);
+}
+{
+    const pause = after => parseLyricsfile(`version: "1.0"\nlines:\n  - text: we're one\n    start_ms: 1000\n    words:\n      - text: "we're "\n        start_ms: 1000\n      - text: one\n        start_ms: ${after}\n`).lines[0].words[0].end;
+    eq('lf: a word timed by hand lasts until the next', pause(4500), 4500);
+    eq("lf: but isn't held through a long pause", pause(56000), 1900);
 }
 eq('lf rejects unknown version', parseLyricsfile('version: "2.0"\nmetadata:\n  title: x\n'), null);
 eq('lf rejects garbage', parseLyricsfile('{{{not yaml'), null);

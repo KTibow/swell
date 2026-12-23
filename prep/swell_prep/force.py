@@ -29,6 +29,8 @@ PER = dict(syllables=0.299, letters=0.446, last_but_one=0.106, comma=0.452, pace
 
 AGREE = 0.33                                # of the lines, before an offset is believed
 CLIP, MATCH = (-5, 12), 5.0                  # a line matches when its words, each label at its best frame, score this on average
+DROP, HUSH = 10.0, 20                       # a word is over when the voice is this many dB below the word's own level for this many 10 ms
+BETTER = 2.0                                # how much more a label must score, on average, for our time to replace a file's own
 PLAIN = 0.3                                 # of the words must match for lyrics without times to be placed at all
 BEFORE, AFTER, PER_WORD, MAX_LINE = 1.0, 1.5, 0.6, 15.0     # a line is looked for from 1 s before its stamp to 1.5 s after its likely end
 
@@ -259,22 +261,64 @@ def _fill(words, a, b):
         i = j
 
 
-def _ends(words, end):
-    """A word lasts until the next one starts. The line's last has only its last label to go by."""
-    for w, after in zip(words, words[1:]):
-        w["end"] = after["t"]
-        w.pop("last", None)
-    if words:
-        w = words[-1]
-        w["end"] = max(min(max(w.pop("last", w["t"]) + 0.32, w["t"] + 0.4), end), w["t"])
+class _Voice:
+    """Where a voice stops. One that never drops lasts until the next word starts, or 4 s."""
+
+    def __init__(self, db):
+        self.db = np.convolve(db, np.ones(5) / 5, "same")
+        self.ahead = _slide(self.db, 0, HUSH - 1, -99.0, np.max)            # the loudest of what comes next
+
+    def end(self, t, level, sung, by):
+        """When a word that started at t is over. level: how loud it is. sung: 10 ms steps into the song that it still lasts at. by: the next word."""
+        by = min(by, t + LONGEST * DT)
+        over = np.flatnonzero(self.ahead[sung:max(sung, int(by * 100))] <= level - DROP)
+        return float(max(t, min((sung + over[0]) / 100, by) if len(over) else by))
 
 
-def _lay(scores, db, texts, labels, stamps, off=0.0):
+def _ends(words, end, voice):
+    for w, by in zip(words, [x["t"] for x in words[1:]] + [end]):
+        t, last, until = w["t"], w.pop("last", None), w.pop("until", None)
+        if last is None:                    # nothing to sing in it, so nothing to go by
+            w["end"] = max(t, min(t + 0.4, by) if w is words[-1] else by)
+            continue
+        a = int(t * 100)
+        w["end"] = voice.end(t, np.percentile(voice.db[a:max(int(until * 100), a + 20)], 90), int(max(last, t) * 100), by)
+
+
+def end_words(lines, db):
+    """Gives lines whose words' starts are known, in order through the song, the words' ends. Their own level is that of their first second."""
+    voice, length = _Voice(db), len(db) / 100
+    starts = [t for l in lines for t in l["starts"]]
+    ends = []
+    for t, by in zip(starts, starts[1:] + [length]):
+        by = by if by > t else t + LONGEST * DT                 # another voice's line, on top of this one
+        a = int(t * 100)
+        own = voice.db[a:max(int(min(by, t + 1) * 100), a + 1)]
+        if not len(own):
+            ends.append(by)
+            continue
+        level = np.percentile(own, 90)
+        ends.append(voice.end(t, level, a + int((own > level - DROP).argmax()), by))
+    ends = iter(ends)
+    for l in lines:
+        l["ends"] = [next(ends) for _ in l["starts"]]
+
+
+def better(scores, labels, theirs, ours):
+    """Whether a line's words are heard more clearly where ours puts them than where theirs does, going by those the two put over a second apart."""
+    def heard(columns, t):
+        near = scores[max(0, int((t - 0.3) / FRAME)):int((t + 0.9) / FRAME) + 1]
+        return np.minimum(near[:, columns].max(0), 8).mean() if len(near) else FLOOR
+    gains = [heard(l, b) - heard(l, a) for l, a, b in zip(labels, theirs, ours) if l and abs(a - b) > 1]
+    return bool(gains) and float(np.mean(gains)) >= BETTER
+
+
+def _lay(scores, db, texts, labels, stamps):
     """texts, labels: per line, per word. stamps: per line, its start and the next one's, in the audio's clock.
-    -> per line, its words, times less off, and how many words of the song match"""
+    -> per line, its words, and how many words of the song match"""
     per = [(b[0] - a[0]) / max(1, len(ws)) for a, b, ws in zip(stamps, stamps[1:], texts)]
     per = max(PER_WORD, float(np.median(per))) if per else PER_WORD
-    singing = _singing(db)
+    singing, voice = _singing(db), _Voice(db)
     sung = [[k for k, l in enumerate(ls) if l] for ls in labels]
     lines = [_Line(scores, singing, [ws[k] for k in ks], [ls[k] for k in ks], t, end, min(end, t + MAX_LINE, t + 2 + per * len(ws)))
              for ws, ls, ks, (t, end) in zip(texts, labels, sung, stamps)]
@@ -288,22 +332,22 @@ def _lay(scores, db, texts, labels, stamps, off=0.0):
                 f = min(int(round(a / FRAME)), len(scores) - 1)
                 x = scores[f:max(int(round(b / FRAME)), f + 1), ls[k]]
                 fit.append(x.max(0).mean())
-                done[k].update(t=float(a) - off, last=(f + int(x[:, -1].argmax())) * FRAME - off, placed=False)
+                done[k].update(t=float(a), last=(f + int(x[:, -1].argmax())) * FRAME, until=float(b), placed=False)
             matched += len(ks) * bool(np.mean(np.clip(fit, *CLIP)) > MATCH)
-        _fill(done, t - off, end - off)
-        _ends(done, end - off)
+        _fill(done, t, end)
+        _ends(done, end, voice)
         out.append(done)
     return out, matched
 
 
 def force_lines(scores, labels, db, lines):
     """Lyrics with line times. scores, labels: above, labels per line, per word. db: loudness(voice). lines: [{words, t, end?}], end the next
-    line's t. -> the lines, each word now {text, t, end, placed} in the lyric's own clock, and stats, whose offset is what to add for the audio's.
-    placed: the word had nothing to sing, or its line no room."""
+    line's t. -> the lines, each word now {text, t, end, placed}, and stats. Lines and words are in the audio's clock: offset says how far the
+    lines were moved for that. placed: the word had nothing to sing, or its line no room."""
     off = _offset(_starts(scores, labels), lines)
-    stamps = [(l["t"] + off, (l.get("end") or l["t"] + MAX_LINE) + off) for l in lines]
-    out, matched = _lay(scores, db, [l["words"] for l in lines], labels, stamps, off)
-    return [dict(l, words=ws) for l, ws in zip(lines, out)], _stats(out, matched, offset=round(off, 3))
+    stamps = [(max(0.0, l["t"] + off), max(0.0, (l.get("end") or l["t"] + MAX_LINE) + off)) for l in lines]
+    out, matched = _lay(scores, db, [l["words"] for l in lines], labels, stamps)
+    return [dict(l, words=ws, t=t, end=end) for l, ws, (t, end) in zip(lines, out, stamps)], _stats(out, matched, offset=round(off, 3))
 
 
 def force_plain(scores, labels, db, lines):

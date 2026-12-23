@@ -92,18 +92,63 @@ def word_times(lyrics):
     ms = lambda key, s: [int(x) / 1000 for x in re.findall(rf"^[ -]*{key}: *(\d+)", s, re.M)]
     for line in re.split(rf"^{first[1]}- ", text[first.start(1):], flags=re.M)[1:]:
         head, *words = re.split(r"^ +- ", line, flags=re.M)
-        starts, ends = ms("start_ms", head), ms("end_ms", head)
-        if not starts:
-            continue
+        ends = ms("end_ms", head)
         words = [(t[0], (ms("end_ms", w) or [None])[0]) for w in words if (t := ms("start_ms", w))]
         if not words:
-            if re.match(r"text: *[^\s'\"]|text: *(['\"])(?!\1)", head):
+            if ms("start_ms", head) and re.match(r"text: *[^\s'\"]|text: *(['\"])(?!\1)", head):
                 return None
             continue
         last = max(ends[0] if ends else words[-1][0] + 0.6, words[-1][0] + 0.15)
         nexts = [t for t, _ in words[1:]] + [last]
         out += [(t, end or min(n, t + 4)) for (t, end), n in zip(words, nexts)]
     return out or None
+
+
+HOLE = 4.0      # seconds from a word to the next in its line: past that, the file may have slipped, and the line is checked
+
+
+def hand_words(text):
+    """The lines of a Lyricsfile that has word times: [{t, end, words, starts, slipped, row, rows}].
+    row: where its start is written. rows: that per word, how far in it is, and whether it says when it ends."""
+    at = re.search(r"^lines:\s*\n( *)- ", text, re.M)
+    if not at:
+        return []
+    out, deep = [], len(at[1])
+    for item in re.finditer(r"^( *)- .*(?:\n(?! *- ).*)*", text[at.start(1):], re.M):
+        base, into = at.start(1) + item.start(), len(item[1]) + 2
+        if into == deep + 2:
+            out.append({"words": [], "starts": [], "row": None, "rows": []})
+        # A line can say its start before its words or after them, and then it's in the last word's item.
+        row = re.search(rf"^ {{{deep}}}[- ] start_ms: *(\d+)", item[0], re.M)
+        out[-1]["row"] = (base + row.start(1), base + row.end(1)) if row else out[-1]["row"]
+        start = re.search(r"^[ -]*start_ms: *(\d+)", item[0], re.M)
+        if into > deep + 2 and start:
+            said = re.search(r"^[ -]*text: *(.*)", item[0], re.M)[1].strip()
+            out[-1]["words"].append(said[1:-1].replace("''", "'") if said[:1] == "'" else json.loads(said) if said[:1] == '"' else said)
+            out[-1]["starts"].append(int(start[1]) / 1000)
+            out[-1]["rows"].append((base + start.start(1), base + start.end(1), into, bool(re.search(rf"^ {{{into}}}end_ms:", item[0], re.M))))
+    out = [l for l in out if l["words"]]
+    for l, after in zip(out, out[1:] + [None]):
+        # The end most of its words are at is where the line is.
+        cut = next((k + 1 for k, (a, b) in enumerate(zip(l["starts"], l["starts"][1:])) if b - a > HOLE), 0)
+        l["slipped"] = cut > 0
+        l["t"] = l["starts"][cut if len(l["starts"]) > 2 * cut else 0]
+        if after:
+            l["end"] = max(after["starts"][0], l["t"] + 1)
+    return out
+
+
+def write_words(text, lines):
+    """The Lyricsfile lines came from, with their words' starts and ends."""
+    edits = []
+    for l in lines:
+        if l["slipped"] and l["row"]:
+            edits.append((*l["row"], f"{round(l['starts'][0] * 1000)}"))
+        for (a, b, indent, ended), start, end in zip(l["rows"], l["starts"], l["ends"]):
+            edits.append((a, b, f"{round(start * 1000)}" + ("" if ended else f"\n{' ' * indent}end_ms: {round(end * 1000)}")))
+    for a, b, new in sorted(edits, reverse=True):
+        text = text[:a] + new + text[b:]
+    return text
 
 
 class Prep:
@@ -248,6 +293,23 @@ class Prep:
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
+    def _time_words(self, wav, lines, loud, stamped=True):
+        self.log("words with Cohere")
+        backend = self._asr()
+        labels = [[backend.labels(w) for w in l["words"]] for l in lines]
+        used = sorted({i for line in labels for w in line for i in w})
+        at = {i: k for k, i in enumerate(used)}
+        labels = [[[at[i] for i in w] for w in line] for line in labels]
+        scores = backend.scores(wav, used)
+        # It loads in a second or two, and its half gigabyte would otherwise sit under the next song's separation.
+        backend.close()
+        self.backend = None
+        out, stats = (force.force_lines if stamped else force.force_plain)(scores, labels, loud, lines)
+        for l, ls in zip(out or [], labels):
+            if "starts" in l:
+                l["better"] = force.better(scores, ls, l["starts"], [w["t"] for w in l["words"]])
+        return out, stats
+
     def _process(self, artist, title, duration, audio, record, dest, work, clock, youtube=None, only=None):
         cpu = {}
         # A stage redone runs the steps it's made from, and no others: beats come from the mix, and the rest from the separated vocals.
@@ -260,15 +322,20 @@ class Prep:
         plain = (record or {}).get("plainLyrics")
         known = [] if instrumental else parse_lrc((record or {}).get("syncedLyrics"), duration)
         texts = [] if instrumental else [t.strip() for t in (plain or "").splitlines() if t.strip()]
-        # Someone already timed the words by hand, which beats what alignment gets from the same lines.
+        # The words' starts are already timed, by a person or a program: the file doesn't say which. Mostly they beat our own.
         by_hand = record["lyricsfile"] if (record or {}).get("hasWordSync") and record.get("lyricsfile") and not instrumental else None
+        if only and "words" in only and not by_hand:
+            before = _read_stage("words", dest)
+            if "word sync" in before.get("made_by", {}).get("origin", ""):
+                by_hand = before["lyrics"]["lyricsfile"]
         # With no lyrics, the song gets its visuals and none. The speech model used to write them itself, and too many of its lines were wrong.
-        timing = doing("words") and not by_hand and bool(known or texts)
+        hand = hand_words(by_hand) if by_hand and doing("words") else []
+        timing = doing("words") and (any(l["slipped"] for l in hand) if by_hand else bool(known or texts))
         beats = self._beats(x.mean(0)) if doing("beats") else None
         mark("beats")
         moves, stem16 = None, None
         wav = os.path.join(work, "asr.wav")
-        if timing or doing("analysis", "samples"):
+        if timing or hand or doing("analysis", "samples"):
             self.stage("separating")
             # For the background alone, the voice only has to go where there is one. Anything else made from the vocals needs them whole.
             sung = word_times(_read_stage("words", dest).get("lyrics")) if doing("analysis") and not doing("words", "samples") and not self.keep_stems else None
@@ -281,6 +348,7 @@ class Prep:
                 ratio = float(os.environ.get("SWELL_ASR_BACKING", 0.25))
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(separate.SR), "-ac", "1", "-i", "-", "-ar", "16000", "-c:a", "pcm_s16le", wav],
                                input=np.clip(voc + ratio * (x.mean(0) - voc), -1, 1).astype(np.float32).tobytes(), check=True)
+            if timing or hand:
                 loud = force.loudness(voc, separate.SR)
             if doing("samples") and samples.index_ready():
                 stem16 = os.path.join(work, "stem.f32")
@@ -300,25 +368,22 @@ class Prep:
         source, lines, stats = None, None, {}
         if by_hand:
             source, stats = {"lyricsfile": by_hand}, {"origin": "lrclib word sync"}
+            if hand:
+                self.stage("timing words")
+                force.end_words(hand, loud)
+                if timing:
+                    for l, ours in zip(hand, self._time_words(wav, [{k: l.get(k) for k in ("t", "end", "words", "starts")} for l in hand], loud)[0]):
+                        l["slipped"] = l["slipped"] and ours["better"]
+                        if l["slipped"]:
+                            l["starts"], l["ends"] = ([w[k] for w in ours["words"]] for k in ("t", "end"))
+                source, stats["ends"] = {"lyricsfile": write_words(by_hand, hand)}, "voice"
+            mark("align")
         elif timing:
             self.stage("timing words")
-            self.log("words with Cohere")
-            backend = self._asr()
-            lines = known or [{"text": t} for t in texts]
-            for l in lines:
-                l["words"] = force.words(l["text"])
-            labels = [[backend.labels(w) for w in l["words"]] for l in lines]
-            used = sorted({i for line in labels for w in line for i in w})
-            at = {i: k for k, i in enumerate(used)}
-            labels = [[[at[i] for i in w] for w in line] for line in labels]
-            scores = backend.scores(wav, used)
-            mark("asr")
-            lines, stats = (force.force_lines if known else force.force_plain)(scores, labels, loud, lines)
+            lines = [dict(l, words=force.words(l["text"])) for l in known or [{"text": t} for t in texts]]
+            lines, stats = self._time_words(wav, lines, loud, stamped=bool(known))
             stats["origin"] = f"lrclib {'line sync' if known else 'plain lyrics'} + forced alignment"
             mark("align")
-            # It loads in a second or two, and its half gigabyte would otherwise sit under the next song's separation.
-            backend.close()
-            self.backend = None
         found = self._samples(stem16) if stem16 else None
         mark("samples")
         doc = {"version": SIDECAR_VERSION,
@@ -374,7 +439,7 @@ def _write_sidecar(path, doc, only=None):
     """The song's identity in tracks/, and a file for each stage in its own folder, so one can be measured or cleared across every song. Every stage gets a file
     that says what happened, because a missing one means something went wrong. only: just these stages, of a song that's already there. Docs: SIDECAR.md."""
     made_by = dict(doc.get("made_by", {}))
-    timing = {k: made_by.pop(k) for k in ("origin", "lyric_words", "matched", "heard") if k in made_by}
+    timing = {k: made_by.pop(k) for k in ("origin", "ends", "lyric_words", "matched", "heard") if k in made_by}
     words = {"state": "done", "lyrics": doc["lyrics"], "made_by": timing} if "lyrics" in doc else {"state": "none", "reason": "no words timed" if timing else "no lyrics to time"}
     analysis = {"state": "done", "analysis": doc.get("analysis")}
     found = {"state": "done", "samples": doc["samples"]} if "samples" in doc else {"state": "none", "reason": "no sample index, or it failed"}

@@ -295,7 +295,9 @@ const loop = new GLib.MainLoop(null, false);
         await results('words');
 
         eq('no sample index, no samples asked for', stagesDue({...song, file: 'new.json'}, false), ['words', 'analysis', 'beats']);
-        eq('lrclib\'s hand timing stays', stagesDue({...song, file: 'new.json', origin: 'lrclib word sync'}, false), ['analysis', 'beats']);
+        const hand = {...song, file: 'hand.json', origin: 'lrclib word sync'};
+        eq('timing by hand needs its words\' ends', stagesDue(hand, false), ['words', 'analysis', 'beats']);
+        eq('and once it has them, nothing', stagesDue({...hand, ends: true}, false), ['analysis', 'beats']);
         eq('an instrumental has nothing to time', stagesDue({...song, file: 'new.json', instrumental: true}, true), ['analysis', 'beats']);
 
         // Results in the shape an earlier version made
@@ -306,7 +308,7 @@ const loop = new GLib.MainLoop(null, false);
         await oldWords('theirs.json', {lyrics: {lyricsfile: 'by hand'}, made_by: {origin: 'lrclib word sync'}});
         await oldWords('no-words.json', {lyrics: {instrumental: true}});
         await dropOldStages();
-        eq('old shapes go by themselves, and nothing else', (await listNames(dataDir('stages'))).sort(), ['analysis-3', 'beats', 'samples', 'words-2']);
+        eq('old shapes go by themselves, and nothing else', (await listNames(dataDir('stages'))).sort(), ['analysis-3', 'beats', 'samples', 'words-3']);
         eq('old shapes: the song keeps what it has', stagesDue(song, true), []);
         eq('old words: ours are due again, timing by hand and instrumentals move', ['ours.json', 'theirs.json', 'no-words.json'].map(f => hasStage('words', f)), [false, true, true]);
         eq('old words: moved whole', (await readJson(stagePath('words', 'theirs.json'))).lyrics, {lyricsfile: 'by hand'});

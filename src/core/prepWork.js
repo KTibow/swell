@@ -72,16 +72,16 @@ async function allSidecars(c, wanted = () => true) {
 
 const again = s => ({artist: s.artist, title: s.title, duration: s.duration, lrclib: s.lrclib, replaces: dataDir('tracks', s.file), ...(s.videos[0] ? {video: s.videos[0]} : {})});
 
-// Which stages of a song by one of your artists need doing: the ones with no file.
+// Which stages of a song by one of your artists need doing: the ones with no file, and words timed by hand that don't have their ends yet.
 export function stagesDue(song, sampleIndex) {
     const due = [];
     for (const stage of STAGES) {
         if (stage === 'samples' && (!sampleIndex || song.instrumental))
             continue;
-        // lrclib's word timing was done by hand, and there's nothing to time in an instrumental.
-        if (stage === 'words' && (song.instrumental || /word sync/.test(song.origin ?? '')))
+        if (stage === 'words' && song.instrumental)
             continue;
-        if (!hasStage(stage, song.file))
+        // lrclib's word timing was done by hand, but only says when a word starts.
+        if (!hasStage(stage, song.file) || (stage === 'words' && /word sync/.test(song.origin ?? '') && !song.ends))
             due.push(stage);
     }
     return due;

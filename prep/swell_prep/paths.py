@@ -6,7 +6,7 @@ UUID = f"{NAME}@kendell.dev"
 
 
 # Where each stage goes, in stages/. The same names as STAGE_FOLDERS in the extension's core/io.js, which says when to change one.
-STAGES = {"words": "words-2", "analysis": "analysis-3", "beats": "beats", "samples": "samples"}
+STAGES = {"words": "words-3", "analysis": "analysis-3", "beats": "beats", "samples": "samples"}
 
 
 def data_dir(*parts):

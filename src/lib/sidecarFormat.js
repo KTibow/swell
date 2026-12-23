@@ -15,7 +15,7 @@ export const SAME_CUT_TOLERANCE_S = 1;
 const SAME_START_S = 0.2;
 
 // Whether a song's file can be played along with a track this long. Its audio is that long, or the listing it was made for is and only the end of the upload
-// differs, which its words landing on lrclib's times shows.
+// differs, which lrclib's times being right for it shows.
 export function fitsTrack(doc, lengthSec) {
     if (validateSidecar(doc, lengthSec, SAME_CUT_TOLERANCE_S))
         return true;

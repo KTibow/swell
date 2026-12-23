@@ -7,11 +7,13 @@ A sidecar is a JSON file of work done ahead of time for one song. When one exist
 
 So a prepared song with lyrics needs no network.
 
+The times swell works out are the prepared audio's. When most lines of lrclib's lyrics are off by the same amount, prep moves all of them by it, and `made_by.offset` says how far. Lyrics timed by the word on lrclib keep their words' starts. They don't say when a word ends, so prep adds that from the voice, and `made_by.ends` is `voice` when it has. A line with more than 4 s from one word to the next may have slipped: prep times it too, and uses that if the speech model hears the words clearly better there.
+
 ## Where it goes
 
 ```
 ~/.local/share/swell/tracks/<key>.json             what song it is: version, match, the tools that made it
-~/.local/share/swell/stages/words-2/<key>.json     lyrics, and made_by's origin and word counts
+~/.local/share/swell/stages/words-3/<key>.json     lyrics, and made_by's origin and word counts
 ~/.local/share/swell/stages/analysis-3/<key>.json  analysis: the background's tracks
 ~/.local/share/swell/stages/beats/<key>.json       rhythm. Only prep reads it, to plan the background
 ~/.local/share/swell/stages/samples/<key>.json     samples
@@ -19,7 +21,7 @@ So a prepared song with lyrics needs no network.
 
 The stages are separate so one can be measured or cleared across every song, and redoing one runs only the steps it's made from: beats come from the mix alone, and the others need the vocals separated again. For the background alone, a song whose words are timed only has the parts with words in them separated: elsewhere the mix is what it would be planned from anyway. Settings shows both under Storage, and `swell-prep status` shows the sizes. A reader puts them together as one document, the shape described below.
 
-A stage's file says what happened: `state` is `done`, or `none` with a `reason` (it ran and found nothing). `words` is `none` when lrclib had no lyrics. An `origin` that starts with `transcribed` is from when prep wrote down what its speech model heard instead: too many of those were wrong, so they're ignored when the file is read, and the rest of the song is used. No file means the song has no results for that stage, for whatever reason. Only songs by your artists get looked at, and for those it means the stage gets done.
+A stage's file says what happened: `state` is `done`, or `none` with a `reason` (it ran and found nothing). `words` is `none` when lrclib had no lyrics. An `origin` that starts with `transcribed` is from when prep wrote down what its speech model heard instead: too many of those were wrong, so they're ignored when the file is read, and the rest of the song is used. No file means the song has no results for that stage, for whatever reason. Only songs by your artists get looked at, and for those it means the stage gets done. So does timing by hand without `made_by.ends`.
 
 Clearing a stage in Settings deletes its files, for every song. Your artists' songs always have every stage, so theirs is done again, before the songs nobody started on, and nobody else's is. Add that artist later and it gets done, like any missing stage. Lyrics timed by hand on lrclib stay, and so do instrumentals.
 
@@ -116,4 +118,4 @@ Word tokens keep their own trailing whitespace, as Lyricsfile specifies:
 gjs -m tools/sidecar.js make --artist "acloudyskye" --title "Diffuse" --duration 226.9 --lyricsfile song.synced.yaml
 ```
 
-A sidecar's lyrics can change after it's made. When lrclib has the song with word timing done by hand, that replaces our own timing in place, `made_by.origin` becomes `lrclib word sync`, and the background and samples stay. A prepared song that plays shows its own timing at once and then asks lrclib in the background, at most once a day per song (a remembered miss stands for its 3 days), and swaps hand timing in as soon as it finds it.
+A sidecar's lyrics can change after it's made. When lrclib has the song with word timing done by hand, that replaces our own timing in place, `made_by.origin` becomes `lrclib word sync`, and the background and samples stay. If it's by one of your artists, prep adds the words' ends later. A prepared song that plays shows its own timing at once and then asks lrclib in the background, at most once a day per song (a remembered miss stands for its 3 days), and swaps hand timing in as soon as it finds it.

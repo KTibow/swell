@@ -106,9 +106,10 @@ const BREAK = /^[\s([{*-]*(?:instrumental(?:\s+(?:break|bridge|outro|intro))?|(?
 export const isBreakLine = text => !text || BREAK.test(text) || /^[\s♪♫♩♬~*-]+$/u.test(text);
 
 // A line stays up until the next one starts, or until the singer has plausibly finished, so an instrumental after a
-// line doesn't count as singing it. The last word of a phrase is held: against separated vocals of 57 songs, two seconds
-// covers about 4 in 5, and the song's pace doesn't predict it. Without words, it's about 4 characters a second.
-const LAST_WORD_MS = 2000;
+// line doesn't count as singing it. swell's own timing says when the last word ends, and the line stays a moment longer, as that's
+// more often early than late. Timing done by hand has no ends. The last word of a phrase is held: against separated vocals of 57 songs,
+// two seconds covers about 4 in 5, and the song's pace doesn't predict it. Without words, it's about 4 characters a second.
+const LAST_WORD_MS = 2000, AFTER_WORD_MS = 400;
 function fillEnds(lines, durationMs) {
     for (let i = 0; i < lines.length; i++) {
         const l = lines[i];
@@ -117,19 +118,21 @@ function fillEnds(lines, durationMs) {
             continue;
         }
         const lastWord = l.words?.[l.words.length - 1];
-        const budget = lastWord ? Math.max(lastWord.t + LAST_WORD_MS, lastWord.end ?? 0) - l.t : Math.max(3000, l.text.length * 250);
-        l.end = Math.min(next, l.t + budget);
+        const over = !lastWord ? l.t + Math.max(3000, l.text.length * 250) : lastWord.end > lastWord.t ? lastWord.end + AFTER_WORD_MS : lastWord.t + LAST_WORD_MS;
+        l.end = Math.min(next, over);
     }
     return lines;
 }
 
+// Timing done by hand only says when a word starts. One followed by a pause this long isn't being held all through it.
+const LONGEST_WORD_MS = 4000;
 function fillWordEnds(line) {
     const w = line.words;
     if (!w)
         return;
     for (let i = 0; i < w.length; i++) {
         if (w[i].end === undefined || w[i].end === null || w[i].end < w[i].t)
-            w[i].end = w[i + 1]?.t ?? Math.min(line.end, w[i].t + 900);
+            w[i].end = w[i + 1]?.t - w[i].t < LONGEST_WORD_MS ? w[i + 1].t : Math.min(w[i + 1]?.t ?? line.end, w[i].t + 900);
     }
 }
 

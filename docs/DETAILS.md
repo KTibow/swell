@@ -302,7 +302,7 @@ Measured on a Ryzen 5 3501U with 2 threads:
 
 | | |
 |---|---|
-| A 256 s song | 2 min 20 s, 4.4 minutes of CPU time, up to 2.0 GB of RAM |
+| A 214 s song | 1 min 40 s, 3 minutes of CPU time, up to 1.7 GB of RAM |
 | Only the background, for a 177 s song with timed words | 32 s of CPU time |
 | Setup | About 2.5 minutes on a good connection |
 | Disk after setup | Word timing model 188 MB, tools 135 MB, Python 110 MB, uv 50 MB, yt-dlp 40 MB, separation model 33 MB |
@@ -330,6 +330,10 @@ others are the fairer test. People tap a little late or early all song long, so 
 | From line-timed lyrics (usual) | 75% | 92% | 95% | 0.05 s |
 | From plain lyrics | 73% | 90% | 92% | 0.05 s |
 | Spreading words evenly over each line | 14% | 41% | 61% | 0.38 s |
+
+A word ends when the separated voice has dropped 10 dB below that word's own level for 0.2 s, or when the next word starts, or
+after 4 s. Before a pause, that's usually 0.08 s early inside a line and 0.15 s early at the end of one, against ends marked by
+hand in ten songs. An echo or a backing voice as loud as the singer can hold a word for up to 2.6 s too long.
 
 It does worst on heavily processed vocals. Every word still gets a time then, but it can be wrong. When few of a song's words
 sound like its lyrics, the Songs page marks it **Check this**.
