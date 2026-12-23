@@ -10,7 +10,7 @@ import wave
 
 import numpy as np
 
-from . import align, asr as asr_mod, cells, fetch, field, force, hearing, lrclib, models, rhythm, samples, separate, tracks
+from . import asr as asr_mod, cells, fetch, field, force, hearing, lrclib, models, rhythm, samples, separate, tracks
 from .failures import SetupFailure, classify, first_line
 from .paths import STAGES, cache_dir, data_dir, extension_dir
 
@@ -126,7 +126,7 @@ class Prep:
     def _asr(self):
         if not self.backend:
             try:
-                self.backend = asr_mod.Redux(threads=self.threads, log=self.log)
+                self.backend = asr_mod.Cohere(threads=self.threads, log=self.log)
             except Exception as e:
                 raise SetupFailure(f"word timing: {first_line(e)}") from e
         return self.backend
@@ -150,7 +150,7 @@ class Prep:
         """Everything a song would otherwise fetch on first use, and proof that it runs here."""
         self.log(f"separation model {self.sep_name}")
         self._core()
-        self.log("word timing with redux")
+        self.log("word timing with Cohere")
         backend = self._asr()
         with tempfile.TemporaryDirectory() as d:
             wav = os.path.join(d, "silence.wav")
@@ -160,12 +160,11 @@ class Prep:
                 w.setframerate(16000)
                 w.writeframes(b"\0\0" * 16000)
             try:
-                enc, times = backend.frames(wav)
-                backend.aligner.heard(enc, times)
+                got = backend.scores(wav, backend.labels("la"))
             except Exception as e:
                 raise SetupFailure(f"word timing: {first_line(e)}") from e
             # A runtime can run a model and still put out nothing useful, without an error.
-            if not len(enc) or not np.isfinite(enc).all() or enc.std() < 1e-3:
+            if not len(got) or not np.isfinite(got).all() or got.std() < 1e-3:
                 raise SetupFailure("word timing: the speech model ran but its output is empty")
 
     def song(self, artist, title, duration=0, audio=None, record=None, force=False, video=None, only=None, replaces=None):
@@ -282,6 +281,7 @@ class Prep:
                 ratio = float(os.environ.get("SWELL_ASR_BACKING", 0.25))
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(separate.SR), "-ac", "1", "-i", "-", "-ar", "16000", "-c:a", "pcm_s16le", wav],
                                input=np.clip(voc + ratio * (x.mean(0) - voc), -1, 1).astype(np.float32).tobytes(), check=True)
+                loud = force.loudness(voc, separate.SR)
             if doing("samples") and samples.index_ready():
                 stem16 = os.path.join(work, "stem.f32")
                 samples.write_stem(voc, separate.SR, stem16)
@@ -302,34 +302,28 @@ class Prep:
             source, stats = {"lyricsfile": by_hand}, {"origin": "lrclib word sync"}
         elif timing:
             self.stage("timing words")
-            self.log("words with redux")
+            self.log("words with Cohere")
             backend = self._asr()
-            enc, times = backend.frames(wav)
-            al = backend.aligner
-            heard = al.heard(enc, times)
+            lines = known or [{"text": t} for t in texts]
+            for l in lines:
+                l["words"] = force.words(l["text"])
+            labels = [[backend.labels(w) for w in l["words"]] for l in lines]
+            used = sorted({i for line in labels for w in line for i in w})
+            at = {i: k for k, i in enumerate(used)}
+            labels = [[[at[i] for i in w] for w in line] for line in labels]
+            scores = backend.scores(wav, used)
             mark("asr")
-            forced = force.force_lines(al, enc, times, known, heard) if known else force.force_plain(al, enc, times, texts, heard)
-            if forced:
-                lines, stats = forced
-                origin = f"lrclib {'line sync' if known else 'plain lyrics'} + forced alignment"
-                lines = [l for l in lines if l.get("t") is not None]
-            elif known:
-                lines, stats = align.align_words(known, heard)
-                origin = "lrclib line sync + alignment"
-            else:
-                lines, stats = align.align_words([{"text": t} for t in texts], heard)
-                lines = [l for l in lines if l.get("t") is not None]
-                origin = "lrclib plain lyrics + alignment"
+            lines, stats = (force.force_lines if known else force.force_plain)(scores, labels, loud, lines)
+            stats["origin"] = f"lrclib {'line sync' if known else 'plain lyrics'} + forced alignment"
             mark("align")
-            stats["origin"] = origin
-            # It loads in a second or two, and its gigabyte would otherwise sit under the next song's separation.
+            # It loads in a second or two, and its half gigabyte would otherwise sit under the next song's separation.
             backend.close()
             self.backend = None
         found = self._samples(stem16) if stem16 else None
         mark("samples")
         doc = {"version": SIDECAR_VERSION,
                "match": _match(artist, title, duration, actual, record, youtube),
-               "made_by": {"separator": self.sep_name, "asr": "redux", "tool": "swell-prep 0.1", **stats},
+               "made_by": {"separator": self.sep_name, "asr": "cohere", "tool": "swell-prep 0.1", **stats},
                "analysis": {"tracks": moves}}
         if beats:
             doc["beats"] = beats

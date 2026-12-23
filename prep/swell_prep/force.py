@@ -1,190 +1,245 @@
-"""Known lyrics + Redux's encoder frames -> word timings: forced alignment, a Viterbi over the TDT lattice with the decoder fed the lyrics.
+"""Known lyrics + Cohere's scores and the separated voice's loudness -> when each word starts and ends. Numpy only.
 
-Numpy only, from frames and the model's decoder and joint weights. align.py is still what runs when this can't: lyrics in a script Redux
-has no tokens for, or plain lyrics it hears too little of to find the lines.
+A line is laid out as words and gaps, each with a start and an end on a 20 ms grid, and the best layout of the whole line wins. Four things
+are weighed:
+- the scores: how well the word's labels fit the frames it covers
+- quiet: a word shouldn't lie where nobody sings, nor a gap where somebody does
+- length: how long a word like this usually lasts at the song's and the line's pace
+- the stamp: a line starts close to its time
+
+scores: [frames of 80 ms, labels], each label's score less the blank's. A word's labels are columns of it, [] if it has nothing to sing.
 """
 import re
 import unicodedata
 
 import numpy as np
 
-from . import align
+FRAME = 0.08                                # seconds per row of scores
+DT = 0.02                                   # the grid words start and end on
+LONGEST = 200                               # grid steps in the longest word: 4 s
+FINE = 2                                    # parts a frame is cut in, so that a quick word's labels can share one
+FLOOR = -60.0                               # the worst a word's scores can count
 
-FRAME = 0.08                    # seconds per encoder frame
-PAD, MAX_LINE, FILL, FILL_K, MIN_GAP = 0.5, 15.0, 0.6, 1.0, 2       # window rules, frames between word starts
-MIN_MATCH, CLUSTER, MIN_AGREE, MIN_JUDGE = 6, 0.75, 0.5, 15         # when a song's offset can be trusted
-MAX_CELLS = 120000              # frames x tokens of one Viterbi, about 5M flops each: a longer run of unheard lines splits
-MIN_VOICED = 0.5                # below this share of a song's words in the vocabulary, this isn't the song's language
-MIN_ANCHORS = 0.1               # plain lyrics: below this share of lines heard, or two lines, nothing says where the lines go
+# Weights, fitted on ten hand-timed songs and checked on five others. Quiet and sung gap are per second, stamp per second off.
+QUIET, SUNG_GAP, OPEN_GAP, LENGTH, STAMP = 16.0, 4.0, 2.0, 3.0, 10.0
+SPREAD = 0.53                               # how far the log of a word's length strays from what's expected
 
+# The expected log length: fitted on 70,511 words of 339 word-synced songs, none of them the test songs.
+PER = dict(syllables=0.299, letters=0.446, last_but_one=0.106, comma=0.452, pace=0.679, room=0.252, always=-0.633)
 
-def _sig(x):
-    return 1.0 / (1.0 + np.exp(-x))
-
-
-def _clean(s):
-    """A word as the vocabulary spells it. Brackets are stripped by the caller."""
-    s = unicodedata.normalize("NFC", s)
-    s = re.sub(r"[’‘´`′]", "'", s)
-    s = re.sub(r"[–—]", " ", s.replace(";", ","))
-    s = s.replace("&", " and ")
-    return re.sub(r"\s+", " ", re.sub(r"[\"“”«»„‚‹›*♪♫]", "", s)).strip()
+AGREE = 0.33                                # of the lines, before an offset is believed
+CLIP, MATCH = (-5, 12), 5.0                  # a line matches when its words, each label at its best frame, score this on average
+PLAIN = 0.3                                 # of the words must match for lyrics without times to be placed at all
+BEFORE, AFTER, PER_WORD, MAX_LINE = 1.0, 1.5, 0.6, 15.0     # a line is looked for from 1 s before its stamp to 1.5 s after its likely end
 
 
-class Aligner:
-    """weights: the prediction LSTM and joint as numpy, named as below. tokenizer: tokenizers.Tokenizer."""
-
-    def __init__(self, weights, tokenizer, blank=8192, durations=(0, 1, 2, 3, 4)):
-        self.w, self.tok, self.blank, self.durs = weights, tokenizer, blank, list(durations)
-        self.V = blank + 1
-        self.hidden = weights["dec_proj_w"].shape[1]
-        self._pieces = {}
-
-    def piece(self, i):
-        if i not in self._pieces:
-            self._pieces[i] = self.tok.id_to_token(i)
-        return self._pieces[i]
-
-    def _step(self, tok, state):
-        w, H = self.w, self.hidden
-        x = w["embedding"][tok]
-        h, c = state if state else ([np.zeros(H, np.float32)] * 2, [np.zeros(H, np.float32)] * 2)
-        nh, nc = [], []
-        for l in range(2):
-            g = w[f"w_ih{l}"] @ x + w[f"b_ih{l}"] + w[f"w_hh{l}"] @ h[l] + w[f"b_hh{l}"]
-            i, f, gg, o = g[:H], g[H:2 * H], g[2 * H:3 * H], g[3 * H:]
-            cl = _sig(f) * c[l] + _sig(i) * np.tanh(gg)
-            hl = _sig(o) * np.tanh(cl)
-            nh.append(hl)
-            nc.append(cl)
-            x = hl
-        return w["dec_proj_w"] @ x + w["dec_proj_b"], (nh, nc)
-
-    def greedy(self, enc):
-        """Plain TDT decode: [(token, frame)]."""
-        W, B = self.w["joint_w"], self.w["joint_b"]
-        g, state = self._step(self.blank, None)
-        out, t, sym = [], 0, 0
-        while t < len(enc):
-            lg = W @ np.maximum(enc[t] + g, 0) + B
-            tok, dur = int(lg[: self.V].argmax()), self.durs[int(lg[self.V:].argmax())]
-            if tok != self.blank:
-                out.append((tok, t))
-                g, state = self._step(tok, state)
-            elif dur == 0:
-                dur = 1
-            if dur == 0:
-                sym += 1
-                if sym >= 10:
-                    t, sym = t + 1, 0
-            else:
-                t, sym = t + dur, 0
-        return out
-
-    def viterbi(self, enc, ids):
-        """(frame each token is emitted on, path log-prob) or None."""
-        w = self.w
-        gs, state = [], None
-        for tok in [self.blank] + ids:
-            g, state = self._step(tok, state)
-            gs.append(g)
-        g = np.stack(gs).astype(np.float32)
-        T, U = len(enc), len(ids)
-        emit = np.zeros((T, U), np.float32)
-        blank = np.zeros((T, U + 1), np.float32)
-        ld = np.zeros((T, U + 1, len(self.durs)), np.float32)
-        step = max(1, 4096 // (U + 1))
-        for a in range(0, T, step):
-            z = np.maximum(enc[a:a + step, None, :] + g[None], 0).reshape(-1, self.hidden) @ w["joint_w"].T + w["joint_b"]
-            z = z.reshape(-1, U + 1, z.shape[-1])
-            v = z[..., : self.V]
-            m = v.max(-1, keepdims=True)
-            lse = m[..., 0] + np.log(np.exp(v - m).sum(-1))
-            emit[a:a + step] = np.take_along_axis(v[:, :U], np.array(ids)[None, :, None], 2)[..., 0] - lse[:, :U]
-            blank[a:a + step] = v[..., self.blank] - lse
-            d = z[..., self.V:]
-            d = d - d.max(-1, keepdims=True)
-            ld[a:a + step] = d - np.log(np.exp(d).sum(-1, keepdims=True))
-        word_end = [u + 1 < U and self.piece(ids[u + 1]).startswith("▁") for u in range(U)]
-        NEG = -1e9
-        best = np.full((T + 1, U + 1), NEG)
-        best[0, 0] = 0
-        back = {}
-        for t in range(T):
-            for u in range(U + 1):
-                s = best[t, u]
-                if s <= NEG / 2:
-                    continue
-                for k, dur in enumerate(self.durs):
-                    if t + dur > T:
-                        continue
-                    if u < U and not (word_end[u] and dur < MIN_GAP):
-                        v = s + emit[t, u] + ld[t, u, k]
-                        if v > best[t + dur, u + 1]:
-                            best[t + dur, u + 1] = v
-                            back[(t + dur, u + 1)] = (t, u, True)
-                    if dur > 0:
-                        v = s + blank[t, u] + ld[t, u, k]
-                        if v > best[t + dur, u]:
-                            best[t + dur, u] = v
-                            back[(t + dur, u)] = (t, u, False)
-        if best[T, U] <= NEG / 2:
-            return None
-        frames, cur = [0] * U, (T, U)
-        while cur != (0, 0):
-            t, u, tk = back[cur]
-            if tk:
-                frames[u] = t
-            cur = (t, u)
-        return frames, float(best[T, U])
-
-    def pieces(self, text):
-        """Each of a line's words, its trailing space kept since Lyricsfile joins them back, with the tokens that voice it. None: it can't
-        be voiced: only punctuation, or a script the vocabulary hasn't got."""
-        out = []
-        for w in align.tokens(text):
-            t = _clean(re.sub(r"[()\[\]{}]", " ", w))
-            ids = self.tok.encode(t).ids if t and align.norm(t) else []
-            out.append((w, ids if ids and 0 not in ids else None))
-        return out
-
-    def heard(self, enc, times):
-        """The greedy transcript as words, in the shape align.align_words takes."""
-        out = []
-        for i, f in self.greedy(enc):
-            p, t = self.piece(i), float(times[f])
-            if p.startswith("▁") or not out:
-                out.append({"word": p.lstrip("▁"), "start": t, "end": t + 0.16})
-            else:
-                out[-1]["word"] += p
-                out[-1]["end"] = t + 0.16
-        for a, b in zip(out, out[1:]):
-            a["end"] = min(a["end"], b["start"])
-        return [w for w in out if align.norm(w["word"])]
+def loudness(voice, rate=44100):
+    """dB per 10 ms of the separated voice."""
+    h = rate // 100
+    n = len(voice) // h
+    return 20 * np.log10(np.sqrt((voice[:n * h].reshape(n, h).astype(np.float32) ** 2).mean(1)) + 1e-7)
 
 
-def _span(al, enc, times, pieces, a, b):
-    """One Viterbi over the frames in [a, b). Words it can't time, or all of them if it fails, stay without a time."""
-    words = [{"text": w, "t": None, "end": None, "placed": True} for w, _ in pieces]
-    sel = np.where((times >= a) & (times < b))[0]
-    ids = [i for _, x in pieces if x for i in x]
-    if len(sel) < 2 or not ids:
-        return words
-    r = al.viterbi(enc[sel], ids)
-    if r is None:
-        return words
-    frames, k = r[0], 0
-    for w, (_, x) in zip(words, pieces):
-        if x:
-            at = lambda f: float(times[sel[min(f, len(sel) - 1)]])
-            # A token is emitted about a frame after it starts: median +0.06 s on lrclib's word syncs, and taking it off helped on hand timing.
-            w.update(t=max(0.0, at(frames[k]) - FRAME), last=at(frames[k + len(x) - 1]), placed=False)
-            k += len(x)
-    return words
+def _slide(x, before, after, fill, f):
+    return f(np.lib.stride_tricks.sliding_window_view(np.pad(x, (before, after), constant_values=fill), before + after + 1), 1)
 
 
-def _fill_gaps(words, a, b):
-    """Words without a time take one between their neighbours, by length, and stay marked."""
+def _singing(db):
+    """0 to 1 for each 10 ms: loud for the song, and not far below the last 0.8 s. Dips under 120 ms are filled."""
+    k = np.convolve(db, np.ones(3) / 3, "same")
+    x = 1 / (1 + np.exp(-np.minimum((k - (np.percentile(k, 95) - 26)) / 3, (k - (_slide(k, 80, 0, -99.0, np.max) - 14)) / 3)))
+    return _slide(_slide(x, 6, 6, 0, np.max), 6, 6, 1, np.min)
+
+
+def _letters(word):
+    return "".join(c for c in unicodedata.normalize("NFKD", word.lower()) if c.isalnum())
+
+
+def _syllables(word):
+    return max(1, len(re.findall("[aeiouyæœø]+", _letters(word))))
+
+
+def _lengths(words, syllables, pace, room):
+    """The log of how long each word should last. pace: the song's log seconds per syllable. room: the line's, up to the next line."""
+    n = len(words)
+    out = np.array([PER["syllables"] * np.log(s) + PER["letters"] * np.log(max(1, len(_letters(w)))) + PER["last_but_one"] * (i == n - 2)
+                    + PER["comma"] * bool(re.search(r"[,;.!?:)…]$", w.strip())) + PER["pace"] * pace + PER["room"] * room + PER["always"]
+                    for i, (w, s) in enumerate(zip(words, syllables))])
+    # The table is of time to the next word, which a line's last hasn't got: it goes by the others, and tends to be held.
+    out[-1] = (np.median(out[:-1] - np.log(syllables[:-1])) if n > 1 else -1.0) + 0.5 * np.log(syllables[-1]) + 0.25
+    return out
+
+
+def _fit(rel, same, starts, longest):
+    """[starts, frames + 1]: the best a word's labels, in order, can score within that many frames from each start. rel: [frames, labels].
+    same: whether each label is the one before it again, when a blank must part them. Blanks score 0."""
+    T, n = rel.shape
+    g = np.zeros((T * FINE + 1, 2 * n - 1), np.float32)         # label, blank, label...
+    g[:-1, ::2] = np.repeat(rel, FINE, 0) / FINE
+    g[-1, ::2] = -30
+    skip = np.zeros(2 * n - 1, bool)
+    skip[::2] = ~same
+    best = np.full((len(starts), 2 * n - 1), -1e6, np.float32)
+    top = np.full(len(starts), -1e6, np.float32)
+    out = np.full((len(starts), longest + 1), FLOOR, np.float32)
+    for d in range(FINE * longest):
+        new = best.copy()
+        new[:, 1:] = np.maximum(new[:, 1:], best[:, :-1])
+        if n > 1:
+            new[:, 2:] = np.where(skip[2:], np.maximum(new[:, 2:], best[:, :-2]), new[:, 2:])
+        if d < FINE:
+            new[:, 0] = np.maximum(new[:, 0], 0)
+        best = new + g[np.minimum(starts * FINE + d, T * FINE)]
+        top = np.maximum(top, best[:, -1])
+        if d % FINE == FINE - 1:
+            out[:, d // FINE + 1] = top
+    return np.maximum(out, FLOOR)
+
+
+def _search(fits, frame, length, quiet, sung, first):
+    """The best layout. fits: per word, from _fit. frame: the row of fits each grid step is in. length: score of [word, steps long].
+    quiet: cost of a word up to each step. sung: cost of a gap up to each step. first: score of the line starting at each step.
+    -> the steps each word starts and ends on."""
+    T = len(first)
+    s, d, t = np.arange(T), np.arange(LONGEST + 1), np.arange(T + 1)
+    end = np.minimum(s[:, None] + d, T)
+    base = np.where((s[:, None] + d <= T) & (d > 0), quiet[s][:, None] - quiet[end] - np.maximum(3 - d, 0), -1e9)
+    span = np.clip(frame[end] - frame[:T, None], 1, fits[0].shape[1] - 1)
+    start = t[:, None] - d                                      # of a word that ends at t and lasts d
+    can = (start >= 0) & (start < T)
+    start = np.clip(start, 0, T - 1)
+    ready = -sung                                               # the best with the words so far and a gap, or none, up to each step
+    starts, ends = [], []
+    for w, fit in enumerate(fits):
+        x = (ready[:T] + (first if w == 0 else 0))[:, None] + base + length[w] + fit[frame[:T, None], span]
+        x = np.where(can, x[start, d], -1e9)
+        k = x.argmax(1)
+        x = x[t, k]
+        starts.append(t - k)
+        gap = x - OPEN_GAP + sung                               # a gap opened at each step, before what it costs from there on
+        gap[0] = -2e9
+        most = np.maximum.accumulate(gap)
+        at = np.maximum.accumulate(np.where(gap == most, t, 0))
+        ends.append(np.where(x > most - sung, t, at))
+        ready = np.maximum(x, most - sung)
+        ready[0] = -1e9
+    out, at = [], T
+    for a, b in zip(starts[::-1], ends[::-1]):
+        e = int(b[at])
+        at = int(a[e])
+        out.append((at, e))
+    return np.array(out[::-1]).T
+
+
+class _Line:
+    """What the search needs to know of one line. words: only those with labels. t, end: the line's start and the next one's, until: when it
+    has likely been sung, all in the audio's clock."""
+
+    def __init__(self, scores, singing, words, labels, t, end, until):
+        self.words = words
+        self.syllables = np.array([_syllables(w) for w in words])
+        self.room = float(np.log(np.clip((end - t) / max(1, self.syllables.sum()), 0.05, 3)))
+        a, b = max(0.0, t - BEFORE), min(end + 0.3, until + AFTER, len(singing) / 100 - 0.05)
+        steps = int((b - a) / DT)
+        self.ok = len(words) > 0 and steps >= max(10, 3 * len(words))
+        if not self.ok:
+            return
+        self.x = a + DT * np.arange(steps + 1)
+        x, frame = self.x[:-1], np.round(self.x / FRAME).astype(int)
+        longest = int(LONGEST * DT / FRAME) + 1
+        rel, self.frame = scores[frame[0]:frame[-1] + 1 + longest], frame - frame[0]
+        rows = np.arange(self.frame[-1] + 1)
+        self.fits = [_fit(rel[:, l], np.array([False] + [p == q for p, q in zip(l, l[1:])]), rows, longest) for l in labels]
+        k = np.minimum((x * 100).round().astype(int), len(singing) - 2)
+        voice = (singing[k] + singing[k + 1]) / 2
+        self.quiet = np.append(0, np.cumsum(QUIET * (1 - voice) * DT))
+        self.sung = np.append(0, np.cumsum(SUNG_GAP * voice * DT * ((x >= t - 0.1) & (x < end - 0.1))))     # the next line's voice isn't this one's gap
+        self.first = -STAMP * np.minimum(np.abs(x - t), 3.0)
+
+    def place(self, pace):
+        u = (np.log(np.maximum(np.arange(LONGEST + 1) * DT, 0.02)) - _lengths(self.words, self.syllables, pace, self.room)[:, None]) / SPREAD
+        cost = -LENGTH * 2.5 * np.log1p(u * u / 4)              # flat far out: some notes are held for long
+        cost[:, 0] = -99
+        self.a, self.b = self.x[_search(self.fits, self.frame, cost, self.quiet, self.sung, self.first)]
+
+
+def _place(lines):
+    """Lays out a song's lines, twice: the first time shows the song's pace."""
+    lines = [l for l in lines if l.ok]
+    if not lines:
+        return
+    pace = np.median(np.repeat([l.room - 0.35 for l in lines], [len(l.words) for l in lines]))
+    for _ in range(2):
+        for l in lines:
+            l.place(pace)
+        steps = [np.log(np.maximum(np.diff(l.a), 0.05) / l.syllables[:-1]) for l in lines]
+        if sum(map(len, steps)):
+            pace = np.median(np.concatenate(steps))
+
+
+def _path(scores, labels):
+    """The frame each word starts on when the song is one path through all of its words, or None. labels: per word."""
+    seq, word = [0], [-1]
+    for k, l in enumerate(labels):
+        for x in l:
+            seq += [x, 0]
+            word += [k, -1]
+    seq, word = np.array(seq), np.array(word)
+    S, T = len(seq), len(scores)
+    if S < 3 or S // 2 > T:
+        return None
+    label = np.arange(S) % 2 == 1                               # the rest are blanks
+    skip = np.zeros(S, bool)
+    skip[3::2] = seq[3::2] != seq[1:-2:2]
+    best = np.full(S, -1e9, np.float32)
+    best[:2] = 0, scores[0, seq[1]]
+    back = np.zeros((T, S), np.int8)
+    a, b = np.full(S, -1e9, np.float32), np.full(S, -1e9, np.float32)
+    for t in range(1, T):
+        a[1:] = best[:-1]
+        b[2:] = np.where(skip[2:], best[:-2], -1e9)
+        m = np.maximum(a, best)
+        back[t] = np.where(b > m, 2, a > best)
+        best = np.maximum(b, m) + np.where(label, scores[t, seq], 0)
+    i = S - 1 if best[-1] >= best[-2] else S - 2
+    if best[i] < -5e8:
+        return None
+    out = [None] * len(labels)
+    for t in range(T - 1, -1, -1):
+        if word[i] >= 0:
+            out[word[i]] = t
+        i -= int(back[t, i])
+    return out
+
+
+def words(text):
+    """Keeps each word's own trailing space: Lyricsfile joins them back without adding any."""
+    return re.findall(r"\S+\s*", text)
+
+
+def _starts(scores, labels):
+    """Seconds into the song each line starts at, found without stamps. None for a line with nothing to sing, or all None if they don't fit."""
+    at = _path(scores, [l for line in labels for l in line])
+    out, k = [], 0
+    for line in labels:
+        first = next((k + j for j, l in enumerate(line) if l), None)
+        k += len(line)
+        out.append(at[first] * FRAME if at and first is not None else None)
+    return out
+
+
+def _offset(starts, lines):
+    """Seconds to add to the lyric's times to get this audio's: where most of its lines' starts agree. 0 if too few do."""
+    off = np.array([a - l["t"] for a, l in zip(starts, lines) if a is not None])
+    if not len(off):
+        return 0.0
+    mode = off[np.argmax([(np.abs(off - x) <= 0.5).sum() for x in off])]
+    near = off[np.abs(off - mode) <= 0.75]
+    return float(np.median(near)) if len(near) >= AGREE * len(off) else 0.0
+
+
+def _fill(words, a, b):
+    """Words with nothing to sing take a time between their neighbours', by length, and are marked."""
     i, n = 0, len(words)
     while i < n:
         if words[i]["t"] is not None:
@@ -195,180 +250,84 @@ def _fill_gaps(words, a, b):
             j += 1
         lo = words[i - 1]["t"] + 0.1 if i else a
         hi = words[j]["t"] if j < n else b
-        if hi is None or hi <= lo:
-            hi = lo + 0.25 * (j - i)
-        lens = [max(1, len(align.norm(w["text"]))) for w in words[i:j]]
-        x = lo
-        for w, ln in zip(words[i:j], lens):
-            w["t"] = x
-            x += (hi - lo) * ln / sum(lens)
+        if hi <= lo:
+            lo = min(lo, hi) if j < n else lo
+            hi = hi if j < n else lo + 0.25 * (j - i)
+        size = np.array([max(1, len(_letters(w["text"]))) for w in words[i:j]])
+        for w, x in zip(words[i:j], np.cumsum(size) - size):
+            w["t"] = float(lo + (hi - lo) * x / size.sum())
         i = j
 
 
 def _ends(words, end):
-    """A word lasts until the next one starts, which suits a held note. The line's last has only its last token to go by."""
-    for i, w in enumerate(words):
-        last = w.pop("last", w["t"])
-        if i + 1 < len(words):
-            w["end"] = words[i + 1]["t"]
-        else:
-            w["end"] = max(last + 0.32, w["t"] + 0.4)
-            if end is not None and end > w["t"]:
-                w["end"] = min(w["end"], end)
+    """A word lasts until the next one starts. The line's last has only its last label to go by."""
+    for w, after in zip(words, words[1:]):
+        w["end"] = after["t"]
+        w.pop("last", None)
+    if words:
+        w = words[-1]
+        w["end"] = max(min(max(w.pop("last", w["t"]) + 0.32, w["t"] + 0.4), end), w["t"])
 
 
-def estimate_offset(lines, heard):
-    """Seconds to add to line times to get this audio's time: the densest cluster of heard-first-word minus line stamp, 0 if nothing agrees."""
-    ref = [(n, l["t"] if i == 0 else None) for l in lines for i, n in enumerate(align.norm(x) for x in align.tokens(l["text"])) if n]
-    hyp = [(align.norm(w["word"]), w["start"]) for w in heard]
-    if not ref or not hyp:
-        return 0.0
-    r, h = [x for x, _ in ref], [x for x, _ in hyp]
-    D = np.zeros((len(r) + 1, len(h) + 1), np.int32)
-    D[:, 0], D[0, :] = np.arange(len(r) + 1), np.arange(len(h) + 1)
-    for i in range(1, len(r) + 1):
-        row, prev, x = D[i], D[i - 1], r[i - 1]
-        for j in range(1, len(h) + 1):
-            row[j] = min(prev[j - 1] + (x != h[j - 1]), prev[j] + 1, row[j - 1] + 1)
-    d, i, j = [], len(r), len(h)
-    while i > 0 and j > 0:
-        if D[i, j] == D[i - 1, j - 1] + (r[i - 1] != h[j - 1]):
-            if r[i - 1] == h[j - 1] and ref[i - 1][1] is not None:
-                d.append(hyp[j - 1][1] - ref[i - 1][1])
-            i, j = i - 1, j - 1
-        elif D[i, j] == D[i - 1, j] + 1:
-            i -= 1
-        else:
-            j -= 1
-    d = np.array(d)
-    if len(d) < MIN_MATCH:
-        return 0.0
-    mode = d[np.argmax([(np.abs(d - x) <= 0.5).sum() for x in d])]
-    agree = d[np.abs(d - mode) <= CLUSTER]
-    if len(agree) < MIN_AGREE * len(d) and len(d) < MIN_JUDGE:
-        return 0.0
-    return float(np.median(agree))
+def _lay(scores, db, texts, labels, stamps, off=0.0):
+    """texts, labels: per line, per word. stamps: per line, its start and the next one's, in the audio's clock.
+    -> per line, its words, times less off, and how many words of the song match"""
+    per = [(b[0] - a[0]) / max(1, len(ws)) for a, b, ws in zip(stamps, stamps[1:], texts)]
+    per = max(PER_WORD, float(np.median(per))) if per else PER_WORD
+    singing = _singing(db)
+    sung = [[k for k, l in enumerate(ls) if l] for ls in labels]
+    lines = [_Line(scores, singing, [ws[k] for k in ks], [ls[k] for k in ks], t, end, min(end, t + MAX_LINE, t + 2 + per * len(ws)))
+             for ws, ls, ks, (t, end) in zip(texts, labels, sung, stamps)]
+    _place(lines)
+    out, matched = [], 0
+    for l, ws, ls, ks, (t, end) in zip(lines, texts, labels, sung, stamps):
+        done = [dict(text=w, t=None, end=None, placed=True) for w in ws]
+        if l.ok:
+            fit = []
+            for k, a, b in zip(ks, l.a, l.b):
+                f = min(int(round(a / FRAME)), len(scores) - 1)
+                x = scores[f:max(int(round(b / FRAME)), f + 1), ls[k]]
+                fit.append(x.max(0).mean())
+                done[k].update(t=float(a) - off, last=(f + int(x[:, -1].argmax())) * FRAME - off, placed=False)
+            matched += len(ks) * bool(np.mean(np.clip(fit, *CLIP)) > MATCH)
+        _fill(done, t - off, end - off)
+        _ends(done, end - off)
+        out.append(done)
+    return out, matched
 
 
-def chunks(audio, sr=16000, max_s=19.95):
-    """Windows for the encoder, cut at the quietest 20 ms in each one's last 3 s. A line can span two: the Viterbi runs on joined frames."""
-    out, i, W = [], 0, int(max_s * sr)
-    while len(audio) - i > W:
-        seg = audio[i + W - 3 * sr: i + W]
-        cut = i + W - 3 * sr + int(np.convolve(seg ** 2, np.ones(320), "valid").argmin()) + 160
-        out.append(audio[i:cut])
-        i = cut
-    out.append(audio[i:])
-    return out
+def force_lines(scores, labels, db, lines):
+    """Lyrics with line times. scores, labels: above, labels per line, per word. db: loudness(voice). lines: [{words, t, end?}], end the next
+    line's t. -> the lines, each word now {text, t, end, placed} in the lyric's own clock, and stats, whose offset is what to add for the audio's.
+    placed: the word had nothing to sing, or its line no room."""
+    off = _offset(_starts(scores, labels), lines)
+    stamps = [(l["t"] + off, (l.get("end") or l["t"] + MAX_LINE) + off) for l in lines]
+    out, matched = _lay(scores, db, [l["words"] for l in lines], labels, stamps, off)
+    return [dict(l, words=ws) for l, ws in zip(lines, out)], _stats(out, matched, offset=round(off, 3))
 
 
-def _voiced(al, pieces):
-    words = [p for ps in pieces for p in ps]
-    return sum(1 for _, x in words if x) / max(1, len(words))
+def force_plain(scores, labels, db, lines):
+    """Lyrics without times: the starts of the lines on one path through the whole song serve as stamps. None for the lines if too little
+    matches to go by."""
+    starts = _starts(scores, labels)
+    known = [i for i, a in enumerate(starts) if a is not None]
+    if not known:
+        return None, _stats([[None] * len(l["words"]) for l in lines], 0)
+    length = min(len(scores) * FRAME, len(db) / 100)
+    # A line with nothing to sing goes between its neighbours.
+    starts = np.interp(np.arange(len(starts)), known, [starts[i] for i in known])
+    stamps = [(float(a), float(b)) for a, b in zip(starts, np.append(starts[1:], min(length, starts[-1] + MAX_LINE)))]
+    out, matched = _lay(scores, db, [l["words"] for l in lines], labels, stamps)
+    stats = _stats(out, matched)
+    if matched < PLAIN * stats["lyric_words"]:
+        return None, stats
+    timed, end = [], max(stamps[-1][1], out[-1][-1]["end"] if out[-1] else 0.0)
+    for l, ws, (t, _) in reversed(list(zip(lines, out, stamps))):
+        t = ws[0]["t"] if ws else min(t, end)
+        timed.append(dict(l, words=ws, t=t, end=max(t, end)))
+        end = t
+    return timed[::-1], stats
 
 
-def force_lines(al, enc, times, lines, heard):
-    """Line-synced lyrics, as prep.parse_lrc gives them: a Viterbi per line in its window. Times come back in the lyrics' own clock. None if
-    the lyrics aren't in the vocabulary."""
-    pieces = [al.pieces(l["text"]) for l in lines]
-    if _voiced(al, pieces) < MIN_VOICED:
-        return None
-    off = estimate_offset(lines, heard)
-    spw = [(b["t"] - a["t"]) / max(1, len(ps)) for a, b, ps in zip(lines, lines[1:], pieces)]
-    fill = max(FILL, FILL_K * float(np.median(spw))) if spw else FILL
-    out = []
-    for l, ps in zip(lines, pieces):
-        st, nxt = l["t"], l.get("end") or l["t"] + MAX_LINE
-        end = min(nxt, st + MAX_LINE, st + 2.0 + fill * len(ps))
-        words = _span(al, enc, times, ps, st + off - PAD, end + off)
-        for w in words:
-            if w["t"] is not None:
-                w["t"] -= off
-                w["last"] -= off
-        _fill_gaps(words, st, end)
-        _ends(words, nxt)
-        out.append(dict(l, words=words))
-    matched = align.align_words([dict(l, t=l["t"] + off, end=None if l.get("end") is None else l["end"] + off) for l in lines], heard)[1]
-    placed = sum(w["placed"] for l in out for w in l["words"])
-    return out, {"lyric_words": matched["lyric_words"], "matched": matched["matched"], "heard": matched["heard"], "placed": placed, "offset": round(off, 3)}
-
-
-def _joint(al, enc, times, run, a, b, out):
-    """Unheard lines [(line index, pieces)] in the gap their neighbours leave them, as one path."""
-    ids = sum(len(x) for _, ps in run for _, x in ps if x)
-    T = int(((times >= a) & (times < b)).sum())
-    if T * ids > MAX_CELLS and len(run) > 1:
-        n = [max(1, len(ps)) for _, ps in run]
-        cut = len(run) // 2
-        c = a + (b - a) * sum(n[:cut]) / sum(n)
-        _joint(al, enc, times, run[:cut], a, c, out)
-        _joint(al, enc, times, run[cut:], c, b, out)
-        return
-    words = _span(al, enc, times, [p for _, ps in run for p in ps], a, b)
-    k = 0
-    for li, ps in run:
-        out[li] = words[k:k + len(ps)]
-        k += len(ps)
-
-
-def force_plain(al, enc, times, texts, heard):
-    """Plain lyrics: the greedy transcript anchors the lines it heard, each is forced in a window around its heard words, and each run of
-    the rest is forced together in the gap left. None if too few lines were heard to go on, or they aren't in the vocabulary."""
-    dur = float(times[-1]) + FRAME if len(times) else 0.0
-    pieces = [al.pieces(t) for t in texts]
-    if _voiced(al, pieces) < MIN_VOICED:
-        return None
-    rough, st = align.align_words([{"text": t} for t in texts], heard)
-    steps = []
-    for l in rough:
-        ms = [w["t"] for w in l["words"] if not w["placed"]]
-        steps += [b - a for a, b in zip(ms, ms[1:]) if b - a < 3]
-    pace = float(np.median(steps)) if steps else 0.45
-    found = {}
-    for i, l in enumerate(rough):
-        n = len(l["words"])
-        idx = [k for k, w in enumerate(l["words"]) if not w["placed"]]
-        if len(idx) >= max(2, 0.4 * n) or (n and n <= 2 and len(idx) == n):
-            ws = l["words"]
-            found[i] = (ws[idx[0]]["t"] - idx[0] * pace * 2 - 1.0, ws[idx[-1]]["t"] + (n - 1 - idx[-1]) * pace * 2 + 1.5, ws[idx[0]]["t"])
-    keep, last = [], -1.0
-    for i in sorted(found):        # a line heard before the one above it was a chance match
-        if found[i][2] > last:
-            keep.append(i)
-            last = found[i][2]
-    if len(keep) < max(2, MIN_ANCHORS * len(texts)):
-        return None
-    out = [None] * len(texts)
-    prev = 0.0
-    for k, i in enumerate(keep):
-        lo, hi, _ = found[i]
-        nxt = found[keep[k + 1]][2] if k + 1 < len(keep) else dur
-        words = _span(al, enc, times, pieces[i], max(lo, prev), min(hi, nxt))
-        if any(w["t"] is not None for w in words):
-            out[i] = words
-            prev = max(w["t"] for w in words if w["t"] is not None)
-    i, N = 0, len(texts)
-    while i < N:
-        if out[i] is not None:
-            i += 1
-            continue
-        j = i
-        while j < N and out[j] is None:
-            j += 1
-        before = next((max(w.get("last") or w["t"] for w in out[k] if w["t"] is not None) + 0.1 for k in range(i - 1, -1, -1) if out[k]), None)
-        after = next((min(w["t"] for w in out[k] if w["t"] is not None) for k in range(j, N) if out[k]), None)
-        reach = 2 * sum(len(pieces[k]) for k in range(i, j)) * pace + 5      # a run at the song's edge has only one neighbour
-        a = before if before is not None else max(0.0, (after if after is not None else reach) - reach)
-        b = after if after is not None else min(dur, a + reach)
-        _joint(al, enc, times, [(k, pieces[k]) for k in range(i, j)], a, b, out)
-        i = j
-    res, floor = [], 0.0
-    for i, words in enumerate(out):
-        nxt = next((w["t"] for ws in out[i + 1:] for w in ws if w["t"] is not None), None)
-        _fill_gaps(words, floor, nxt if nxt is not None else floor + 0.45 * len(words))
-        end = nxt if nxt is not None else words[-1]["t"] + 1.0
-        _ends(words, end)
-        floor = words[-1]["t"] + 0.1
-        res.append({"text": texts[i], "t": words[0]["t"], "end": end, "words": words})
-    placed = sum(w["placed"] for l in res for w in l["words"])
-    return res, {"lyric_words": st["lyric_words"], "matched": st["matched"], "heard": st["heard"], "placed": placed, "anchors": len(keep)}
+def _stats(out, matched, **more):
+    return dict(lyric_words=sum(map(len, out)), matched=matched, placed=sum(w["placed"] for ws in out for w in ws if w), **more)

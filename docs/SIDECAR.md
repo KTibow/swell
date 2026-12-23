@@ -59,7 +59,7 @@ The length check above is what keeps a different cut of the song from picking up
     "title": "Diffuse",
     "duration_s": 226.9                 // recommended; omit to accept any length
   },
-  "made_by": {"separator": "HTD_11k", "asr": "redux", "origin": "lrclib line sync + forced alignment", "lyric_words": 300, "matched": 280, "heard": 320},   // what the song index shows
+  "made_by": {"separator": "HTD_11k", "asr": "cohere", "origin": "lrclib line sync + forced alignment", "lyric_words": 300, "matched": 280, "placed": 4, "offset": 0.0},   // what the song index shows
 
   // Optional. Absent: lyrics come from lrclib as usual, the analysis below still applies.
   "lyrics": {

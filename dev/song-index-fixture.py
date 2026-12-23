@@ -23,7 +23,7 @@ def sidecar(a, t, d, origin=None, album=None, rid=None, stats=None, samples=None
     if yid:
         m["youtube"] = {"ids": [yid], "album": album}
     y = 'version: "1.0"\nmetadata:\n  title: x\n  artist: x\nlines:\n' + "".join(f'  - text: "line {i} of {t}"\n    start_ms: {i * 4000 + 2000}\n    end_ms: {i * 4000 + 5500}\n' for i in range(12))
-    doc = {"version": 1, "match": m, "made_by": {"separator": "HTD_11k", "asr": "redux", **(stats or {}), **({"origin": origin} if origin else {})},
+    doc = {"version": 1, "match": m, "made_by": {"separator": "HTD_11k", "asr": "cohere", **(stats or {}), **({"origin": origin} if origin else {})},
            "analysis": {"tracks": {"hz": 60, "frames": 4800, "of": {}, "data": noise}}}
     if inst:
         doc["lyrics"] = {"instrumental": True}

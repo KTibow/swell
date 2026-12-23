@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""PYTHON tests/prep_test.py, a Python with numpy — no models needed: upload matching, text and forced alignment, the Redux build, samples."""
+"""PYTHON tests/prep_test.py, a Python with numpy — no models needed: upload matching, text and forced alignment, the speech model's download, samples."""
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "prep"))
 try:
     import numpy  # noqa
 except ImportError:
     sys.exit(f"FAILED: tests/prep_test.py needs numpy and {sys.executable} doesn't have it. Use a Python that does: make test PREP_PYTHON=/path/to/python")
-from swell_prep import align, fetch
+from swell_prep import fetch
 import tempfile, types
 fails = 0
 def eq(name, got, want):
@@ -23,100 +23,102 @@ eq("live upload", fetch.matches("Disphing", "incentive", 217, up(title="Disphing
 eq("karaoke", fetch.matches("Disphing", "incentive", 217, up(title="incentive karaoke Disphing")), False)
 eq("wanted remix", fetch.matches("Disphing", "incentive (Remix)", 217, up(title="Disphing - incentive (Remix)")), True)
 eq("topic artists field", fetch.matches("Tanger", "forever.", 136, {"duration": 136, "title": "forever.", "channel": "Release - Topic", "artists": ["Tanger"]}), True)
-heard = [dict(word=w, start=i * 0.5, end=i * 0.5 + 0.4) for i, w in enumerate("hello there world this is a test".split())]
-ls, st = align.align_words([{"text": "Hello there, world", "t": 0, "end": 1.4}, {"text": "this is the test", "t": 1.5, "end": 3.4}], heard)
-eq("matched words", st["matched"], 6)
-eq("first word time", ls[0]["words"][0]["t"], 0.0)
-eq("spacing kept", "".join(w["text"] for w in ls[0]["words"]), "Hello there, world")
-eq("unheard word placed between", ls[1]["words"][2]["placed"], True)
-eq("monotonic", all(a["t"] <= b["t"] for l in ls for a, b in zip(l["words"], l["words"][1:])), True)
-# a repeated word in another line's window can't be stolen
-heard = [dict(word="again", start=50.0, end=50.4)]
-ls, st = align.align_words([{"text": "again", "t": 1.0, "end": 2.0}], heard)
-eq("window respected", st["matched"], 0)
-# forced alignment, on a toy model: three tokens, and each frame says outright what it hears
+# word timing, on made-up scores: two labels, and each says outright which frames it's in
 import numpy as np
 from swell_prep import force
-class _Tok:
-    ids = {"a": [1], "b": [2], "ab": [1, 2]}
-    def encode(self, t):
-        return types.SimpleNamespace(ids=self.ids.get(align.norm(t), [0]))
-    def id_to_token(self, i):
-        return {0: "<unk>", 1: "▁a", 2: "▁b", 3: "<blank>"}[i]
-H = 4
-zero = lambda *s: np.zeros(s, np.float32)
-toy = {"embedding": zero(4, H), "dec_proj_w": zero(H, H), "dec_proj_b": zero(H), "joint_b": np.array([0, 0, 0, 0, 0, 1, 0, 0, 0], np.float32), "joint_w": zero(9, H)}
-toy["joint_w"][1, 0] = toy["joint_w"][2, 1] = toy["joint_w"][3, 2] = 1
-for l in range(2):
-    toy.update({f"w_ih{l}": zero(4 * H, H), f"w_hh{l}": zero(4 * H, H), f"b_ih{l}": zero(4 * H), f"b_hh{l}": zero(4 * H)})
-al = force.Aligner(toy, _Tok(), blank=3)
-enc = np.full((100, H), [0, 0, 8, 0], np.float32)
-said = [(5, 0), (15, 1), (60, 0), (70, 1)]     # "a b" and again
-for f, k in said:
-    enc[f] = np.eye(H, dtype=np.float32)[k] * 8
-times = np.arange(100) * force.FRAME
-toy_heard = al.heard(enc, times)
-ls, st = force.force_lines(al, enc, times, [{"text": "a b", "t": 0.4, "end": 3.0}, {"text": "a  b", "t": 4.8, "end": 7.9}], toy_heard)
-eq("a forced word is where it's heard, a frame back", [round(w["t"], 2) for w in ls[0]["words"]], [0.32, 1.12])
-eq("forced times in the next line", [round(w["t"], 2) for w in ls[1]["words"]], [4.72, 5.52])
-eq("forced words keep their spacing", "".join(w["text"] for w in ls[1]["words"]), "a  b")
+def song(seconds, said, quiet=()):
+    """said: (label, start, end). The voice is loud all along, but for quiet's stretches."""
+    scores = np.full((int(seconds / force.FRAME), 2), -8, np.float32)
+    db = np.full(int(seconds * 100), -20.0)
+    for k, a, b in said:
+        scores[round(a / force.FRAME):round(b / force.FRAME), k] = 8
+    for a, b in quiet:
+        db[int(a * 100):int(b * 100)] = -90
+    return scores, db
+def timed_by(how, scores, db, *lines):
+    ls = [dict(l, words=force.words(l["text"])) for l in lines]
+    labels = [[[{"a": 0, "b": 1}[c] for c in w.strip() if c in "ab"] for w in l["words"]] for l in ls]
+    return how(scores, labels, db, ls)
+near = lambda got, want, by=0.1: len(got) == len(want) and all(abs(a - b) <= by for a, b in zip(got, want))
+at = lambda l, k="t": [round(w[k], 2) for w in l["words"]]
+said = [(0, 1.04, 1.44), (1, 1.44, 2.0), (0, 5.04, 5.44), (1, 5.44, 6.0)]
+heard = song(9, said, [(0, 1.04), (2, 5.04), (6, 9)])
+two = [{"text": "a b", "t": 1.0, "end": 5.0}, {"text": "a  b", "t": 5.0, "end": 8.0}]
+ls, st = timed_by(force.force_lines, *heard, *two)
+eq("words are where they're heard", [near(at(l), w) for l, w in zip(ls, ([1.04, 1.44], [5.04, 5.44]))], [True, True])
+eq("words keep their spacing", "".join(w["text"] for w in ls[1]["words"]), "a  b")
 eq("a word ends where the next starts", ls[0]["words"][0]["end"], ls[0]["words"][1]["t"])
-eq("nothing placed", st["placed"], 0)
-eq("what the index shows is still what was heard", (st["lyric_words"], st["matched"]), (4, 4))
-ls, st = force.force_lines(al, enc, times, [{"text": "a x b", "t": 0.4, "end": 3.0}, {"text": "a b", "t": 4.8, "end": 7.9}], toy_heard)
-eq("a word it can't voice sits between its neighbours, marked", (ls[0]["words"][1]["placed"], ls[0]["words"][0]["t"] < ls[0]["words"][1]["t"] < ls[0]["words"][2]["t"]), (True, True))
-eq("lyrics outside the vocabulary aren't forced", force.force_lines(al, enc, times, [{"text": "x y z", "t": 0.4, "end": 3.0}], toy_heard), None)
-ls, st = force.force_plain(al, enc, times, ["a b", "a b"], toy_heard)
-eq("plain lyrics find their lines", [round(l["t"], 2) for l in ls], [0.32, 4.72])
-eq("plain words", [round(w["t"], 2) for l in ls for w in l["words"]], [0.32, 1.12, 4.72, 5.52])
-eq("plain lyrics it hasn't heard aren't forced", force.force_plain(al, enc, times, ["a b", "a b"], []), None)
-for c in force.chunks(np.zeros(16000, np.float32)):
-    eq("a short song is one window", len(c), 16000)
-eq("a long song is cut with nothing lost", sum(len(c) for c in force.chunks(np.random.default_rng(0).normal(size=16000 * 50).astype(np.float32))), 16000 * 50)
-# The Redux build: a kill leaves nothing that looks finished, and the next try cleans up and starts over.
-from swell_prep import asr, redux
-_d = tempfile.mkdtemp(prefix="swell-redux-")
+eq("every word heard", (st["lyric_words"], st["matched"], st["placed"]), (4, 4, 0))
+ls, st = timed_by(force.force_lines, *heard, *[dict(l, t=l["t"] - 0.5, end=l["end"] - 0.5) for l in two])
+eq("a lyric that's early all along is moved, and its words are in its own clock", (near([st["offset"]], [0.5]), near(at(ls[1]), [4.54, 4.94])), (True, True))
+ls, st = timed_by(force.force_lines, *heard, {"text": "a x b", "t": 1.0, "end": 5.0}, two[1])
+eq("a word without labels sits between its neighbours, marked", ([w["placed"] for w in ls[0]["words"]], at(ls[0]) == sorted(at(ls[0]))), ([False, True, False], True))
+ls, st = timed_by(force.force_lines, *heard, {"text": "x y z", "t": 1.0, "end": 5.0})
+eq("a line without any gets times, and isn't matched", (at(ls[0]) == sorted(at(ls[0])), st["matched"], st["placed"]), (True, 0, 3))
+ls, st = timed_by(force.force_lines, *song(9, [], [(0, 9)]), *two)
+eq("neither is a lyric nobody sings", (all(w["t"] is not None for l in ls for w in l["words"]), st["matched"]), (True, 0))
+# The model says "b" twice as clearly in a stretch where nobody sings: the voice decides.
+scores, db = song(9, [(0, 1.04, 1.44), (1, 1.6, 2.0), (1, 3.6, 4.0)], [(0, 1.04), (2, 9)])
+ls, st = timed_by(force.force_lines, scores, db, {"text": "a b", "t": 1.0, "end": 5.0})
+eq("a word isn't put where it's quiet", at(ls[0])[1] < 2, True)
+ls, st = timed_by(force.force_plain, *heard, {"text": "a b"}, {"text": "a b"})
+eq("lyrics without times find their lines", (near([l["t"] for l in ls], [1.04, 5.04], 0.15), near(at(ls[1]), [5.04, 5.44], 0.15)), (True, True))
+eq("not when nobody sings them", timed_by(force.force_plain, *song(9, [], [(0, 9)]), {"text": "a b"}, {"text": "a b"})[0], None)
+eq("nor without a label", timed_by(force.force_plain, *heard, {"text": "x"})[0], None)
+# The speech model's download: a kill leaves nothing that looks finished, and the next try cleans up and starts over.
+from swell_prep import asr, cohere
+_d = tempfile.mkdtemp(prefix="swell-cohere-")
 _cache = os.environ.get("XDG_CACHE_HOME")
 os.environ["XDG_CACHE_HOME"] = _d
-_real = redux._download, redux.build
-_got = []
-def _fake_download(name, dest, log):
-    _got.append(name)
-    open(dest, "w").close()
-def _dies(src, out):
-    open(os.path.join(out, redux.DATA), "w").write("half")
+_real = cohere.build
+def _dies(out, log):
+    open(os.path.join(out, cohere.DATA), "w").write("half")
     raise KeyboardInterrupt("killed")
-redux._download, redux.build = _fake_download, _dies
-_final = redux.cache_dir("models", f"parakeet-redux-{redux.BUILD}")
+cohere.build = _dies
+_models = cohere.cache_dir("models")
+_final = os.path.join(_models, f"cohere-nano-{cohere.BUILT[:12]}")
+os.makedirs(os.path.join(_models, "parakeet-redux-1"))
 try:
-    redux.ensure(lambda m: None)
-    eq("a build that dies raises", True, False)
+    cohere.ensure(lambda m: None)
+    eq("a download that dies raises", True, False)
 except KeyboardInterrupt:
     pass
-eq("a build that dies leaves no result", os.path.exists(_final), False)
+eq("a download that dies leaves no result", os.path.exists(_final), False)
+eq("and the old model stays until there's a new one", os.path.exists(os.path.join(_models, "parakeet-redux-1")), True)
 os.makedirs(_final + ".tmpstale/out")
-def _builds(src, out):
-    eq("the sources are all there", sorted(os.listdir(src)), sorted(redux.FILES))
-    open(os.path.join(out, redux.GRAPH), "w").close()
-redux.build = _builds
-eq("the next try finishes", redux.ensure(lambda m: None), _final)
-eq("what's left over and the download are gone", sorted(x for x in os.listdir(os.path.dirname(_final)) if not x.endswith(".lock")), [os.path.basename(_final)])
-eq("the download is gone from the result", os.listdir(_final), [redux.GRAPH])
-_got.clear()
-eq("once built, nothing's fetched", (redux.ensure(lambda m: None), _got), (_final, []))
-redux._download, redux.build = _real
+_built = []
+def _builds(out, log):
+    _built.append(1)
+    open(os.path.join(out, cohere.GRAPH), "w").close()
+cohere.build = _builds
+eq("the next try finishes", cohere.ensure(lambda m: None), _final)
+eq("what's left over and the old model are gone", sorted(x for x in os.listdir(_models) if not x.endswith(".lock")), [os.path.basename(_final)])
+eq("once it's there, nothing's fetched", (cohere.ensure(lambda m: None), len(_built)), (_final, 1))
+cohere.build = _real
 if _cache is None:
     del os.environ["XDG_CACHE_HOME"]
 else:
     os.environ["XDG_CACHE_HOME"] = _cache
-# The hand-written protobuf, against bytes worked out by hand.
-eq("varint", redux._varint(300), bytes([0xAC, 0x02]))
-eq("int field", redux._f(1, 8), bytes([0x08, 0x08]))
-eq("string field", redux._f(2, "hi"), bytes([0x12, 0x02]) + b"hi")
-eq("float field", redux._f(2, 1.0), bytes([0x15, 0, 0, 0x80, 0x3F]))
-inp, n = asr.window_inputs(np.zeros((100, 128), np.float32))
-eq("real frames in a window", n, 13)
-eq("the window is always the same shape", inp["features"].shape, (asr.WINDOW, 128))
+# Cutting the model: in a toy one, "words" needs the first node and its weight, and the text output needs both.
+_m = cohere._bytes
+_entry = lambda k, v: _m(13, _m(1, k) + _m(2, v))
+_weight = lambda name, off, n: _m(5, _m(8, name) + _entry(b"location", b"old") + _entry(b"offset", b"%d" % off) + _entry(b"length", b"%d" % n) + b"\x70\x01")
+_node = lambda ins, out: _m(1, b"".join(_m(1, i) for i in ins) + _m(2, out))
+_toy = _m(2, b"toy") + _m(7, _node([b"sound", b"w1"], b"words") + _node([b"words", b"w2"], b"text") + _weight(b"w1", 4096, 10) + _weight(b"w2", 0, 20)
+                          + _m(11, _m(1, b"sound")) + _m(12, _m(1, b"words")) + _m(12, _m(1, b"text")))
+_new, _parts = cohere.cut(_toy, ["words"], "new")
+eq("only the weights it needs, packed from the start", _parts, [(4096, 10, 0)])
+eq("and only the nodes, outputs and weights it needs", _new, _m(2, b"toy") + _m(7, _node([b"sound", b"w1"], b"words") + _m(5, _m(8, b"w1") + _entry(b"location", b"new")
+   + _entry(b"offset", b"0") + _entry(b"length", b"10") + b"\x70\x01") + _m(11, _m(1, b"sound")) + _m(12, _m(1, b"words"))))
+eq("varint", (cohere._varint(300), cohere._read_varint(bytes([0xAC, 0x02]), 0)), (bytes([0xAC, 0x02]), (300, 2)))
+# What the labels leave out of a word, and what it's split into
+eq("a word as the labels spell it", [asr.spell(w) for w in ("Don\u2019t,", "(Oh)", "Stra\u00dfe", "3.5", "\u2026", "you\u2014me", "R&B")], ["dont", "oh", "strasse", "3.5", "", "you me", "r and b"])
+_t = os.path.join(_d, "tokenizer.json")
+import json
+json.dump({"model": {"vocab": {"\u2581": 0, "a": 1, "b": 2, "ab": 3, "\u2581ab": 4, "<0xC4>": 5, "<0x8D>": 6}, "merges": [["a", "b"], ["\u2581", "ab"]]}}, open(_t, "w"))
+_t = asr.Tokenizer(_t)
+eq("a word in pieces, a letter it lacks as bytes", (_t.encode("Ab!"), _t.encode("b\u010d"), _t.encode("!")), ([4], [0, 2, 5, 6], []))
+eq("one frame of features per 10 ms", asr.features(np.random.default_rng(0).normal(size=16000).astype(np.float32)).shape, (100, 128))
 from swell_prep.prep import lyricsfile
 timed = lambda *ws: [{"text": w, "t": t, "end": t + 0.3} for w, t in ws]
 ls = [{"text": "one two three", "t": 0, "end": 1.1, "words": timed(("one", 0), ("two", 0.4), ("three", 0.8))}, {"text": "four", "t": 9, "end": 9.3, "words": timed(("four", 9))}]

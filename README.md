@@ -47,7 +47,7 @@ Swell can listen to a song ahead of time. A prepared song has every word timed, 
 changes when the song does.
 
 Turn on **Prepare songs I play** in Settings, or list some artists and turn on **Prepare my artists**. The first time, it downloads
-about 390 MB of tools and models. From then on it gets songs from YouTube with yt-dlp and works on them one at a time, a few
+about 330 MB of tools and models. From then on it gets songs from YouTube with yt-dlp and works on them one at a time, a few
 minutes each, when your computer isn't busy. You need `ffmpeg` for this. Everything runs on your computer, and the audio is
 deleted once a song is done.
 

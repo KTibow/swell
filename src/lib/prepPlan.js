@@ -3,13 +3,13 @@ import {NAME} from '../constants.js';
 
 // The speech backend: what the setup status records for its models, how failure messages name its runtime, and what the consent
 // setting records, so a change of runtime can ask again.
-export const BACKEND = {asr: 'redux', consent: 'redux-onnx', runtime: 'ONNX Runtime'};
+export const BACKEND = {asr: 'cohere', consent: 'redux-onnx', runtime: 'ONNX Runtime'};
 
-// Measured on x86 from a fresh install: about 390 MB downloaded, 1.1 GB left on disk: the Redux model files 690 MB, the tool 160 MB, Python 110 MB,
-// separation 33 MB, uv 50 MB, yt-dlp 40 MB. The peak during setup is 1.3 GB: uv's cache and the Redux download before they're deleted.
-export const DOWNLOAD_SIZE = '390 MB';
-export const DISK_SIZE = '1.1 GB';
-export const DISK_PEAK = '1.3 GB';
+// Measured on x86 from a fresh install: about 330 MB downloaded, 560 MB left on disk: the word timing model 188 MB, the tool 135 MB, Python 110 MB,
+// uv 50 MB, yt-dlp 40 MB, separation 33 MB. The peak during setup is a little more: uv's cache before it's deleted.
+export const DOWNLOAD_SIZE = '330 MB';
+export const DISK_SIZE = '560 MB';
+export const DISK_PEAK = '600 MB';
 export const PYTHON = '3.12';
 
 // Official standalone uv, pinned. The checksums are from the release's own .sha256 files, and are kept here so a changed

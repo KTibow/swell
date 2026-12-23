@@ -243,12 +243,12 @@ the format is in [SIDECAR.md](SIDECAR.md). A prepared song with lyrics needs no 
 
 ### Setup
 
-The first time you turn on either switch, Swell asks before it downloads anything. The download is about 390 MB. It needs 1.3
-GB of disk space while it installs and 1.1 GB after that. It ends by loading the models and timing a second of silence, to
+The first time you turn on either switch, Swell asks before it downloads anything. The download is about 330 MB. It needs 600
+MB of disk space while it installs and 560 MB after that. It ends by loading the models and timing a second of silence, to
 check they work here.
 
 - **The tools** go in `~/.local/share/swell/runtime`, and nothing is added to your PATH: [uv](https://docs.astral.sh/uv/) (a
-  fixed version, checked against a SHA-256), Python 3.12, NumPy, ONNX Runtime and tokenizers.
+  fixed version, checked against a SHA-256), Python 3.12, NumPy and ONNX Runtime.
 - **The models** go in `~/.cache/swell/models`. Each is a fixed version, checked against a SHA-256.
 - **yt-dlp** runs through uv. Swell checks for a new version when it starts preparing, and every 6 hours after that.
 - **ffmpeg** is the one thing you have to install yourself. If it's missing, Settings shows the command, and setup carries on
@@ -305,29 +305,38 @@ Measured on a Ryzen 5 3501U with 2 threads:
 | A 256 s song | 2 min 20 s, 4.4 minutes of CPU time, up to 2.0 GB of RAM |
 | Only the background, for a 177 s song with timed words | 32 s of CPU time |
 | Setup | About 2.5 minutes on a good connection |
-| Disk after setup | Word timing model 690 MB, tools 160 MB, Python 110 MB, uv 50 MB, yt-dlp 40 MB, separation model 33 MB |
+| Disk after setup | Word timing model 188 MB, tools 135 MB, Python 110 MB, uv 50 MB, yt-dlp 40 MB, separation model 33 MB |
 
 ### Accuracy
 
-Word timing takes lrclib's lyrics and finds the best place for each word in what the model heard. This is how far word starts
-were from one song timed by hand, and from ten songs with word timing on lrclib, which isn't perfect itself. The ten songs'
-vocals came from a different separation setup than Swell's.
+Word timing takes lrclib's lyrics, one line at a time. The model scores how much each moment sounds like each word, and Swell
+tries every start and length for every word on a 20 ms grid. The best total for the whole line wins. Besides the scores, that
+total counts:
+
+- **Length:** how long a word like this usually lasts at this pace.
+- **Quiet:** a word doesn't belong where nobody sings, nor a gap where somebody does.
+- **lrclib's time:** a line starts close to it. Lyrics without line times are first matched against the whole song at once.
+
+This is how far word starts were from songs timed by hand. The weights were set on ten of the fifteen songs, so the five
+others are the fairer test. People tap a little late or early all song long, so each song's median error is taken off first.
 
 | | Within 0.1 s | Within 0.3 s | Within 0.5 s | Median error |
 |---|---|---|---|---|
-| **One hand-timed song, 63 words** | | | | |
-| From line-timed lyrics (usual) | 52% | 94% | 98% | 0.09 s |
-| From plain lyrics | 52% | 95% | 98% | 0.08 s |
-| Spreading words evenly over each line | 30% | 46% | 54% | 0.39 s |
-| **Ten songs, 1,663 words** | | | | |
-| From line-timed lyrics (usual) | 43% | 85% | 93% | 0.12 s |
-| From plain lyrics | 42% | 81% | 91% | 0.13 s |
-| Spreading words evenly over each line | 31% | 53% | 70% | 0.26 s |
+| **Five songs it wasn't tuned on, 661 words** | | | | |
+| From line-timed lyrics (usual) | 64% | 82% | 88% | 0.06 s |
+| From plain lyrics | 61% | 77% | 82% | 0.07 s |
+| Spreading words evenly over each line | 15% | 39% | 57% | 0.42 s |
+| **All fifteen songs, 2,765 words** | | | | |
+| From line-timed lyrics (usual) | 75% | 92% | 95% | 0.05 s |
+| From plain lyrics | 73% | 90% | 92% | 0.05 s |
+| Spreading words evenly over each line | 14% | 41% | 61% | 0.38 s |
 
-It does worst on heavily processed vocals, and on songs where the model hears almost nothing. Every word still gets a time
-then, but it can be wrong: two of the ten songs stayed under 45% within 0.3 s. The Songs page marks such songs **Check
-this**. The model knows [25 European languages](https://huggingface.co/moondream/parakeet-redux). For lyrics in a script it
-can't write, Swell falls back on matching the words it heard, which is less exact.
+It does worst on heavily processed vocals. Every word still gets a time then, but it can be wrong. When few of a song's words
+sound like its lyrics, the Songs page marks it **Check this**.
+
+The model is [Cohere Transcribe 2.0 Nano](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX), which knows
+14 languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish
+and Vietnamese. The songs above are in English.
 
 If lrclib has no lyrics, a prepared song gets its background and no lyrics. Swell doesn't write down lyrics by ear, because
 too many were wrong.
@@ -457,8 +466,7 @@ Known gaps:
 
 - **GNOME 49** hasn't been run. Its API changes were checked against GNOME's upgrade guides.
 - **Real players.** The sync numbers come from simulated and scripted players, not a real Firefox, Chromium, Spotify or mpv.
-- **ARM.** Preparing songs hasn't run on a real ARM machine. The packages it needs exist for ARM, and the word timing model
-  gave matching output under emulation.
+- **ARM.** Preparing songs hasn't run on a real ARM machine, though the packages it needs exist for ARM.
 - **Setup** has run for real on x86-64, but not from inside a real GNOME session.
 - **Touchscreens** and pausing on a **real battery** were only tested with stand-ins.
 - **Bluetooth delay** isn't corrected by itself. Use **Lyric offset**.
@@ -494,12 +502,12 @@ Swell is GPL-2.0-or-later.
 | | License | |
 |---|---|---|
 | [Google Sans Flex](https://github.com/googlefonts/googlesans-flex), the lyrics' font | OFL 1.1 | Comes with Swell |
-| [Parakeet Redux](https://huggingface.co/moondream/parakeet-redux) by moondream, based on [parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, for word timing | CC BY 4.0 | Downloaded at setup, then converted to int8 on your computer |
+| [Cohere Transcribe 2.0 Nano](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX) by Cohere, as converted to ONNX by onnx-community, for word timing | Apache 2.0 | The first 8 of its 24 layers are downloaded at setup |
 | [Beat This!](https://github.com/CPJKU/beat_this) by CPJKU, small0 as [converted to ONNX](https://huggingface.co/jenila-ai/beat-this-small0-onnx) by jenila-ai, for beats | MIT | Downloaded at setup. Its authors note that some of the recordings it was trained on are under copyright |
 | [HTD_11k](https://huggingface.co/KTibow/HTD_11k) from [Dichroic](https://github.com/KTibow/dichroic), for separation. A cut-down HTDemucs trained to copy UVR-MDX-NET Voc_FT | MIT | Downloaded at setup |
 | [Voc_FT](https://huggingface.co/KTibow/Voc_FT_litert), for higher quality separation. UVR-MDX-NET Voc_FT in another file format | MIT | Downloaded if you turn that on |
 
-uv, Python, NumPy, ONNX Runtime, tokenizers and yt-dlp are downloaded from their own projects, under their own licenses. What
+uv, Python, NumPy, ONNX Runtime and yt-dlp are downloaded from their own projects, under their own licenses. What
 you download with yt-dlp is your responsibility.
 
 Lyrics come from [lrclib.net](https://lrclib.net) and the people who add to it. The YouTube, YouTube Music and Genius logos
