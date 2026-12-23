@@ -150,8 +150,8 @@ lyrics, then asks lrclib, starting with an exact lookup and going on to looser s
 - **YouTube-style names** work: `Artist - Title (Official Video)` under a channel's name, `Artist - Topic`, `ArtistVEVO`.
 - **Uploads under a channel's name** count too, when the title says who it's by: "LIZOT - On The Move" from "Diversity". A title
   that only matches someone else's song doesn't.
-- **Saved for next time.** Lyrics are kept in `~/.cache/swell`, so playing a song again makes no request. That lrclib has
-  nothing is remembered for 3 days.
+- **Saved for next time.** Lyrics are kept in `~/.cache/swell`, so playing a song again makes no request, except that a
+  prepared song's timing is checked for edits at most once a day. That lrclib has nothing is remembered for 3 days.
 - **In the card,** backing vocals in parentheses are dimmer, and lines that repeat are treated as the chorus and set larger.
 
 ### Lyrics for your artists
@@ -345,7 +345,7 @@ and Vietnamese. The songs above are in English.
 If lrclib has no lyrics, a prepared song gets its background and no lyrics. Swell doesn't write down lyrics by ear, because
 too many were wrong.
 
-If someone later adds word timing for a song on lrclib, that replaces Swell's.
+If someone later adds word timing for a song on lrclib, that replaces Swell's. If they fix it after that, you get the fix.
 
 ### From a terminal
 
@@ -432,7 +432,7 @@ Beyond that:
 | pypi.org, files.pythonhosted.org | Setup, then every 6 hours while preparing | The Python packages, then new versions of yt-dlp |
 | huggingface.co | Setup, and the first song after you turn on **Higher quality separation** | The models |
 | www.youtube.com, music.youtube.com, and YouTube's video servers | For each song it prepares | Searching for the song and downloading its audio, through yt-dlp |
-| lrclib.net | For each song it prepares, then for better timing: about weekly, and at most once a day when you play one | Lyrics |
+| lrclib.net | For each song it prepares, then for better or edited timing: about weekly, and at most once a day when you play one | Lyrics |
 
 **Once you click Find samples:** github.com, the first time, for the index, and YouTube if the song's audio is needed again.
 The matching runs on your computer.

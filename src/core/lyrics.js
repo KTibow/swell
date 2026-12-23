@@ -16,7 +16,7 @@ import {parseLrc, parseLyricsfile, plainLetters} from '../lib/lyricsModel.js';
 export const NO_LYRICS = Object.freeze({kind: 'none', lines: [], plain: null, source: null});
 export const PENDING = Object.freeze({kind: 'pending', lines: [], plain: null, source: null});
 
-// How often a prepared song played asks lrclib whether its words have since been timed by hand.
+// How often a prepared song played asks lrclib whether its words have since been timed by hand, or that timing edited.
 export const REVALIDATE_MS = 24 * 3600 * 1000;
 // How long a miss stands before the song is asked about again.
 export const MISS_KEPT_MS = 3 * 24 * 3600 * 1000;
@@ -27,7 +27,6 @@ const fromSidecar = s => ({
     model: {kind: 'synced', lines: s.lines, plain: null, source: 'sidecar', origin: s.origin ?? null, words: s.lines.some(l => l.words)},
     sidecar: s,
 });
-const ownTiming = model => model.source === 'sidecar' && model.kind === 'synced' && !/word sync/.test(model.origin ?? '');
 
 // Turns an lrclib record into the UI's model. Word sync wins, and falls back to line sync if the YAML is unusable.
 export function modelFromRecord(rec, durationMs) {
@@ -73,8 +72,8 @@ export class LyricsService {
     // onSidecar(sidecar|null) fires as soon as the disk says whether one exists, without waiting for the network.
     // onBusy() fires when lrclib failed a request and we're still trying.
     // onResult(model, sidecar) fires when the answer is known. A second call while the same lookup runs is a no-op.
-    // A prepared song with our own timing shows at once, then is revalidated: if lrclib has the words timed by hand,
-    // they go into the sidecar and onResult fires a second time with them.
+    // A prepared song shows at once, then is revalidated: if lrclib has the words timed by hand, or has edited the timing
+    // it came with, that goes into the sidecar and onResult fires a second time with it.
     fetch(track, onResult, onSidecar = null, onBusy = null) {
         const key = this.store.metadataKey(track);
         if (this.flight?.key === key)
@@ -88,7 +87,7 @@ export class LyricsService {
             if (this.flight === flight && !cancellable.is_cancelled()) {
                 this.flight = null;
                 onResult(model, sidecar);
-                if (sidecar?.path && ownTiming(model))
+                if (sidecar?.path && model.source === 'sidecar' && model.kind === 'synced')
                     this._startRevalidate(track, sidecar, cancellable, onResult);
             }
         }).catch(e => {
@@ -149,19 +148,36 @@ export class LyricsService {
         });
     }
 
-    // The sidecar with lrclib's hand-timed words in it, or null if lrclib has none (or was asked less than a day ago).
+    // The sidecar with lrclib's hand-timed words in it, or null if lrclib has none it doesn't have (or was asked less than a day ago).
     async revalidate(track, sidecar, cancellable) {
-        let rec = await this.store.find(track, cancellable);
-        if (!rec?.hasWordSync) {
-            const asked = await Promise.all(candidatesFor(track).lookups.map(want => this.store.asked(want, cancellable)));
-            if (rec && asked.some(note => note && Date.now() - note.at < REVALIDATE_MS))
+        const {lookups} = candidatesFor(track);
+        const from = /word sync/.test(sidecar.origin ?? '') ? sidecar.lrclib ?? {} : null;
+        if (from && !(from.id && from.artist && from.title))
+            return null;
+        let rec = await this.store.findFor(sidecar, track, cancellable);
+        if (from || !rec?.hasWordSync) {
+            const asked = await Promise.all([...lookups, ...(from ? [from] : [])].map(want => this.store.asked(want, cancellable)));
+            if ((from || rec) && asked.some(note => note && Date.now() - note.at < REVALIDATE_MS))
                 return null;
-            rec = await this._lookup(track, cancellable);
+            if (from)
+                await this._askForEdit(from, cancellable);
+            rec = from ? await this.store.findFor(sidecar, track, cancellable) : await this._lookup(track, cancellable);
         }
         if (!rec?.hasWordSync || !await adoptWordSync(sidecar.path, rec, cancellable))
             return null;
         const fresh = await loadSidecar(track, cancellable);
         return fresh?.lines?.length ? fromSidecar(fresh) : null;
+    }
+
+    // Saves this very listing as lrclib has it now. One request, noted even if it failed, since it's only to catch an edit. It's a search because /api/get
+    // can answer with the old text for a while, and has the album because a popular song has more listings than a search returns.
+    async _askForEdit(from, cancellable) {
+        const {id, artist, title, album} = from;
+        const r = await this._try(() => this.client.search({artist_name: artist, track_name: title, album_name: album}, {cancellable, background: true}));
+        await this.store.noteAsked(from, {record: {artistName: artist, trackName: title}}, cancellable);
+        const rec = r?.kind === 'ok' && Array.isArray(r.json) ? r.json.find(x => x.id === id) : null;
+        if (rec)
+            await this.store.putRecord(rec, cancellable);
     }
 
     // The record for a track or null, from the shared store if it's known. swell-prep comes in here too.

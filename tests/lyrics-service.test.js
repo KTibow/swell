@@ -258,6 +258,51 @@ const loop = new GLib.MainLoop(null, false);
             await new LyricsService(offline, store)._run(track('Truth', 'Cloud', 265), null, null);
             eq('edited: a play takes it from the store', [(await readSidecar(path)).lyrics.lyricsfile, offline.calls.length], [edited.lyricsfile, 0]);
         }
+        // Played with lrclib's word timing: it shows at once, and that listing is looked at for an edit, once a day.
+        {
+            const {REVALIDATE_MS} = await import('../src/core/lyrics.js');
+            const {songAliases} = await import('../src/lib/matching.js');
+            const p3 = dataDir('tracks', 'edit.json'), t = track('Mended', 'Cloud', 265), store = new LyricsStore();
+            const at = ms => ({...rec('Mended', 'Cloud', 265, {id: 70, albumName: 'Album'}), hasWordSync: true, lyricsfile: lyricsfile.replace('1500', String(ms))});
+            const idx = name => cacheDir('idx', sha256(songAliases('Cloud', 'Mended')[0]), name);
+            await writeJson(p3, {version: 1, match: {artist: 'Cloud', title: 'Mended', audio_s: 265}, made_by: {separator: 'x'}});
+            await writeJson(stagePath('words', p3), {lyrics: {lyricsfile: 'old'}, made_by: {origin: 'lrclib line sync + forced alignment'}});
+            await store.putRecord(at(1500));
+            await adoptWordSync(p3, at(1500));
+            // A play: how often lyrics were shown, where the second word starts in the last of them, and what was asked.
+            const play = async (answer, days = 2) => {
+                if (days)
+                    await writeJson(idx('asked.json'), {at: Date.now() - days * REVALIDATE_MS});
+                const client = new FakeClient(() => answer), svc = new LyricsService(client, store), shown = [];
+                let busy = 0;
+                svc.fetch(t, m => shown.push(m.lines[0].words[1].t), null, () => busy++);
+                for (let i = 0; i < 200 && (!shown.length || svc.revalidating); i++) {
+                    await new Promise(r => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5, () => {
+                        r();
+                        return GLib.SOURCE_REMOVE;
+                    }));
+                }
+                return [shown, client.calls.length, busy, client.calls[0]];
+            };
+            const starts = async () => Number(/(\d+)\n$/.exec((await readSidecar(p3)).lyrics.lyricsfile)[1]);
+            const ok = (...json) => ({kind: 'ok', json});
+            const same = await play(ok(at(1500)));
+            eq('played: the same text changes nothing, for one search', [same, await starts()],
+                [[[1500], 1, 0, '/search {"artist_name":"Cloud","track_name":"Mended","album_name":"Album"}'], 1500]);
+            eq('played: another listing changes nothing', [(await play(ok({...at(1600), id: 71}))).slice(0, 3), await starts()], [[[1500], 1, 0], 1500]);
+            eq('played: and that was today\'s ask', (await play(ok(at(1600)), 0)).slice(0, 3), [[1500], 0, 0]);
+            eq('played: without word timing refused', [(await play(ok({...at(1600), hasWordSync: false, lyricsfile: null}))).slice(0, 3), await starts()], [[[1500], 1, 0], 1500]);
+            eq('played: lrclib busy is quiet, and not asked again today',
+                [(await play({kind: 'fail', retryAfterMs: 0})).slice(0, 3), (await play(ok(at(1600)), 0)).slice(0, 3)], [[[1500], 1, 0], [[1500], 0, 0]]);
+            eq('played: an edit is taken, and shown', [(await play(ok({...at(1700), id: 71}, at(1600)))).slice(0, 3), await starts()], [[[1500, 1600], 1, 0], 1600]);
+            eq('played: once a day', (await play(ok(at(1700)), 0)).slice(0, 3), [[1600], 0, 0]);
+            eq('played: an old copy doesn\'t bring the old text back', [(await play(ok(at(1500)))).slice(0, 3), await starts()], [[[1600], 1, 0], 1600]);
+            eq('played: a newer edit is taken', (await play(ok(at(1700)))).slice(0, 2), [[1600, 1700], 1]);
+            eq('played: nor any old text', (await play(ok(at(1500)))).slice(0, 2), [[1700], 1]);
+            const entry = await readJson(idx('70.json'));
+            await writeJson(idx('70.json'), {...entry, was: {...entry.was, at: Date.now() - 8 * REVALIDATE_MS}});
+            eq('played: a week on, it was put back on purpose', (await play(ok(at(1500)))).slice(0, 2), [[1700, 1500], 1]);
+        }
         // Stale-while-revalidate: a played prepared song asks lrclib at most once a day, quietly, and takes hand timing.
         {
             const {LyricsService: Svc} = await import('../src/core/lyrics.js');

@@ -15,6 +15,8 @@ import {
 import {parseLyricsfile} from '../lib/lyricsModel.js';
 
 const ASKED = 'asked.json';
+// lrclib can answer with a listing's old text for a while after an edit, so for this long one that was replaced doesn't come back.
+const EDIT_STANDS_MS = 7 * 24 * 3600 * 1000;
 
 // A miss goes under the whole credit only: lrclib not having "A & B" says nothing about "A".
 const askedPath = ({artist, title}) => {
@@ -60,10 +62,14 @@ export class LyricsStore {
         const blob = blobOf(rec);
         const paths = [...new Set(namings(rec).flatMap(n => songAliases(n.artist, n.title)))].map(key => cacheDir('idx', sha256(key), `${rec.id}.json`));
         const held = paths.length ? await readJson(paths[0], cancellable) : null;
+        let was = held?.was;
         if (held?.blob && held.blob !== blob) {
+            if (was?.blobs.includes(blob) && Date.now() - was.at < EDIT_STANDS_MS)
+                return held;
             const lyrics = await this.readBlob(held.blob, cancellable);
             if (lyrics && spoils(rec, {...lyrics, duration: held.duration}))
                 return held;
+            was = {at: Date.now(), blobs: [...new Set([...was?.blobs ?? [], held.blob])]};
         }
         await writeJson(this._blobPath(blob), {
             id: rec.id, trackName: rec.trackName, artistName: rec.artistName, albumName: rec.albumName,
@@ -76,6 +82,7 @@ export class LyricsStore {
         const entry = {
             id: rec.id, artist: rec.artistName, title: rec.trackName, album: rec.albumName, duration: rec.duration, blob,
             word: !!rec.hasWordSync, synced: !!rec.syncedLyrics, plain: !!rec.plainLyrics, instrumental: !!rec.instrumental,
+            ...(was ? {was} : {}),
         };
         await Promise.all(paths.map(path => writeJson(path, entry, cancellable)));
         return entry;
