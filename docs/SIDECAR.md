@@ -11,7 +11,7 @@ So a prepared song with lyrics needs no network.
 
 ```
 ~/.local/share/swell/tracks/<key>.json             what song it is: version, match, the tools that made it
-~/.local/share/swell/stages/words/<key>.json       lyrics, and made_by's origin and word counts
+~/.local/share/swell/stages/words-2/<key>.json     lyrics, and made_by's origin and word counts
 ~/.local/share/swell/stages/analysis-3/<key>.json  analysis: the background's tracks
 ~/.local/share/swell/stages/beats/<key>.json       rhythm. Only prep reads it, to plan the background
 ~/.local/share/swell/stages/samples/<key>.json     samples
@@ -23,7 +23,7 @@ A stage's file says what happened: `state` is `done`, or `none` with a `reason` 
 
 Clearing a stage in Settings deletes its files, for every song. Your artists' songs always have every stage, so theirs is done again, before the songs nobody started on, and nobody else's is. Add that artist later and it gets done, like any missing stage. Lyrics timed by hand on lrclib stay, and so do instrumentals.
 
-When a stage's results change shape, its folder gets a new name (`analysis-3`), in `STAGE_FOLDERS` in `core/io.js` and `STAGES` in prep's `paths.py`. No song has that stage then, so your artists' songs get it done, and the extension deletes the old folder when it starts.
+When a stage's results change shape or get a lot better, its folder gets a new name (`analysis-3`), in `STAGE_FOLDERS` in `core/io.js` and `STAGES` in prep's `paths.py`. No song has that stage then, so your artists' songs get it done, and the extension deletes the old folder when it starts. From an old words folder it first moves the lyrics timed by hand and the instrumentals.
 
 A sidecar is found through `tracks/aliases/<hash>/<file>`, an entry per credit of `match.artist` with the canonical title and version, so `Tanger` finds a sidecar made for `Tanger, Disphing`. See `songAliases` in `lib/matching.js`. A sidecar's length has to fit too, and a second cut of a song gets its own file with `-<seconds>` on the name.
 

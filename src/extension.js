@@ -78,8 +78,9 @@ class Controller {
         this.accent = new AccentController(this.settings);
         this.saving = false;
         this.prep = new PrepRunner(this.settings, ext.path, {}, () => this._onPrepared());
-        dropOldStages().catch(e => console.warn(`${NAME}: old stages: ${e.message}`));
-        this.prep.start().catch(e => console.warn(`${NAME}: prepared songs: ${e.message}`));
+        // First, because it's also what moves the words worth keeping, and prep does whatever is missing.
+        dropOldStages().catch(e => console.warn(`${NAME}: old stages: ${e.message}`)).then(() => this.prep.start())
+            .catch(e => console.warn(`${NAME}: prepared songs: ${e.message}`));
         this.audio = new AudioLink(GLib.build_filenamev([ext.path, 'helper', 'analyzer.js']), {
             onHit: hit => this.source.live?.hit(hit),
             onSound: sound => this.source.live?.sound(sound),

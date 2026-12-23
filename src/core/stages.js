@@ -1,7 +1,7 @@
 // A prepared song's stages, each in its own folder, so one can be measured or cleared across every song. The song's identity stays in tracks/.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import {cacheDir, dataDir, listNames, readJson, STAGE_FOLDERS} from './io.js';
+import {cacheDir, dataDir, listNames, readJson, STAGE_FOLDERS, writeJson} from './io.js';
 
 export const STAGES = Object.keys(STAGE_FOLDERS);
 export const stageDir = stage => dataDir('stages', STAGE_FOLDERS[stage]);
@@ -43,27 +43,30 @@ const remove = path => new Promise(resolve => {
     });
 });
 
-// One rule: your artists' songs always have every stage, so theirs is done again, and nobody else's is. Words that nobody here worked out stay: timing done by hand
-// on lrclib, and that a song is an instrumental.
+// Words that nobody here worked out: timing done by hand on lrclib, and that a song is an instrumental.
+const given = words => !!words?.lyrics?.instrumental || /word sync/.test(words?.made_by?.origin ?? '');
+
+// One rule: your artists' songs always have every stage, so theirs is done again, and nobody else's is. Words that nobody here worked out stay.
 export async function clearStage(stage) {
     const dir = stageDir(stage);
     for (const name of await listNames(dir)) {
-        if (stage === 'words') {
-            const {lyrics, made_by: by} = await readJson(`${dir}/${name}`) ?? {};
-            if (lyrics?.instrumental || /word sync/.test(by?.origin ?? ''))
-                continue;
-        }
+        if (stage === 'words' && given(await readJson(`${dir}/${name}`)))
+            continue;
         await remove(`${dir}/${name}`);
     }
 }
 
-// Deletes what's in stages/ under a name no stage has any more. In the shell, so a file at a time.
+// Deletes what's in stages/ under a name no stage has any more, after moving the words that nobody here worked out. In the shell, so a file at a time.
 export async function dropOldStages() {
     const now = Object.values(STAGE_FOLDERS);
     for (const name of (await listNames(dataDir('stages'))).filter(n => !now.includes(n))) {
         const path = dataDir('stages', name);
-        for (const file of await listNames(path))
+        for (const file of await listNames(path)) {
+            const words = name.startsWith('words') ? await readJson(`${path}/${file}`) : null;
+            if (given(words) && !hasStage('words', file))
+                await writeJson(stagePath('words', file), words);
             await remove(`${path}/${file}`);
+        }
         await remove(path);
     }
 }

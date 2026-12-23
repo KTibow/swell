@@ -218,7 +218,7 @@ const loop = new GLib.MainLoop(null, false);
     {
         const {adoptWordSync, readSidecar} = await import('../src/core/sidecar.js');
         const {stagePath} = await import('../src/core/stages.js');
-        const {cacheDir, dataDir, listNames, prepSources, sha256, writeJson} = await import('../src/core/io.js');
+        const {cacheDir, dataDir, listNames, prepSources, readJson, sha256, writeJson} = await import('../src/core/io.js');
         const path = dataDir('tracks', 'adopt.json');
         await writeJson(path, {version: 1, match: {artist: 'Cloud', title: 'Truth', audio_s: 265}, made_by: {separator: 'x'}});
         await writeJson(stagePath('words', path), {lyrics: {lyricsfile: 'old'}, made_by: {origin: 'lrclib line sync + forced alignment', lyric_words: 280, matched: 110}});
@@ -301,9 +301,15 @@ const loop = new GLib.MainLoop(null, false);
         // Results in the shape an earlier version made
         await writeJson(dataDir('stages', 'analysis', 'adopt.json'), {state: 'done', analysis: {}});
         await writeJson(dataDir('stages', 'analysis.redo.json'), {at: 1});
+        const oldWords = (file, words) => writeJson(dataDir('stages', 'words', file), {state: 'done', ...words});
+        await oldWords('ours.json', {lyrics: {lyricsfile: 'old'}, made_by: {origin: 'lrclib line sync + forced alignment'}});
+        await oldWords('theirs.json', {lyrics: {lyricsfile: 'by hand'}, made_by: {origin: 'lrclib word sync'}});
+        await oldWords('no-words.json', {lyrics: {instrumental: true}});
         await dropOldStages();
-        eq('old shapes go by themselves, and nothing else', (await listNames(dataDir('stages'))).sort(), ['analysis-3', 'beats', 'samples', 'words']);
+        eq('old shapes go by themselves, and nothing else', (await listNames(dataDir('stages'))).sort(), ['analysis-3', 'beats', 'samples', 'words-2']);
         eq('old shapes: the song keeps what it has', stagesDue(song, true), []);
+        eq('old words: ours are due again, timing by hand and instrumentals move', ['ours.json', 'theirs.json', 'no-words.json'].map(f => hasStage('words', f)), [false, true, true]);
+        eq('old words: moved whole', (await readJson(stagePath('words', 'theirs.json'))).lyrics, {lyricsfile: 'by hand'});
     }
     print(`${passed} passed, ${failed} failed`);
     loop.quit();
