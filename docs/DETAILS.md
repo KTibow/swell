@@ -309,13 +309,14 @@ Measured on a Ryzen 5 3501U with 2 threads:
 
 ### Accuracy
 
-Word timing takes lrclib's lyrics, one line at a time. The model scores how much each moment sounds like each word, and Swell
-tries every start and length for every word on a 20 ms grid. The best total for the whole line wins. Besides the scores, that
-total counts:
+Word timing takes lrclib's lyrics, line by line. The model scores how much each moment sounds like each word, and Swell tries
+every start and length for every word on a 20 ms grid. The best total for the whole song wins. The model often hears a held word
+twice, as it starts and as it ends, so a word can be heard once more before it's over. Besides the scores, that total counts:
 
 - **Length:** how long a word like this usually lasts at this pace.
 - **Quiet:** a word doesn't belong where nobody sings, nor a gap where somebody does.
 - **lrclib's time:** a line starts close to it. Lyrics without line times are first matched against the whole song at once.
+- **Overlap:** a line starts once the one before it is over, unless the scores are clearly better with two voices at once.
 
 This is how far word starts were from songs timed by hand. The weights were set on ten of the fifteen songs, so the five
 others are the fairer test. People tap a little late or early all song long, so each song's median error is taken off first.

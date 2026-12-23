@@ -1,11 +1,12 @@
 """Known lyrics + Cohere's scores and the separated voice's loudness -> when each word starts and ends. Numpy only.
 
-A line is laid out as words and gaps, each with a start and an end on a 20 ms grid, and the best layout of the whole line wins. Four things
-are weighed:
-- the scores: how well the word's labels fit the frames it covers
+A line is laid out as words and gaps, each with a start and an end on a 20 ms grid. A line starts once the one before it is over, unless
+overlapping is worth it, and the best layout of the whole song wins. Five things are weighed:
+- the scores: how well the word's labels fit the frames it covers. A held word is often heard twice, as it starts and as it ends
 - quiet: a word shouldn't lie where nobody sings, nor a gap where somebody does
 - length: how long a word like this usually lasts at the song's and the line's pace
 - the stamp: a line starts close to its time
+- overlap: two lines are rarely sung at once, so they don't share what's sung once
 
 scores: [frames of 80 ms, labels], each label's score less the blank's. A word's labels are columns of it, [] if it has nothing to sing.
 """
@@ -20,8 +21,10 @@ LONGEST = 200                               # grid steps in the longest word: 4 
 FINE = 2                                    # parts a frame is cut in, so that a quick word's labels can share one
 FLOOR = -60.0                               # the worst a word's scores can count
 
-# Weights, fitted on ten hand-timed songs and checked on five others. Quiet and sung gap are per second, stamp per second off.
+# Weights, fitted on ten hand-timed songs and checked on others. Quiet and sung gap are per second, stamp per second off.
 QUIET, SUNG_GAP, OPEN_GAP, LENGTH, STAMP = 16.0, 4.0, 2.0, 3.0, 10.0
+OVERLAP = 40.0                              # what it costs a line to start before the last one is over
+HELD = 4.0                                  # what it costs a word to be heard twice: where it starts, and again as a held note ends
 SPREAD = 0.53                               # how far the log of a word's length strays from what's expected
 
 # The expected log length: fitted on 70,511 words of 339 word-synced songs, none of them the test songs.
@@ -74,7 +77,8 @@ def _lengths(words, syllables, pace, room):
 
 def _fit(rel, same, starts, longest):
     """[starts, frames + 1]: the best a word's labels, in order, can score within that many frames from each start. rel: [frames, labels].
-    same: whether each label is the one before it again, when a blank must part them. Blanks score 0."""
+    same: whether each label is the one before it again, when a blank must part them. Blanks score 0. The last label may come once more."""
+    rel, same = np.concatenate([rel, rel[:, -1:]], 1), np.append(same, True)
     T, n = rel.shape
     g = np.zeros((T * FINE + 1, 2 * n - 1), np.float32)         # label, blank, label...
     g[:-1, ::2] = np.repeat(rel, FINE, 0) / FINE
@@ -87,12 +91,11 @@ def _fit(rel, same, starts, longest):
     for d in range(FINE * longest):
         new = best.copy()
         new[:, 1:] = np.maximum(new[:, 1:], best[:, :-1])
-        if n > 1:
-            new[:, 2:] = np.where(skip[2:], np.maximum(new[:, 2:], best[:, :-2]), new[:, 2:])
+        new[:, 2:] = np.where(skip[2:], np.maximum(new[:, 2:], best[:, :-2]), new[:, 2:])
         if d < FINE:
             new[:, 0] = np.maximum(new[:, 0], 0)
         best = new + g[np.minimum(starts * FINE + d, T * FINE)]
-        top = np.maximum(top, best[:, -1])
+        top = np.maximum(top, np.maximum(best[:, -3], best[:, -1] - HELD))
         if d % FINE == FINE - 1:
             out[:, d // FINE + 1] = top
     return np.maximum(out, FLOOR)
@@ -101,7 +104,8 @@ def _fit(rel, same, starts, longest):
 def _search(fits, frame, length, quiet, sung, first):
     """The best layout. fits: per word, from _fit. frame: the row of fits each grid step is in. length: score of [word, steps long].
     quiet: cost of a word up to each step. sung: cost of a gap up to each step. first: score of the line starting at each step.
-    -> the steps each word starts and ends on."""
+    -> the line's score when it's over by each step, and per word: where the best one that ends at each step starts, and where it ends when
+    the next one starts at each step."""
     T = len(first)
     s, d, t = np.arange(T), np.arange(LONGEST + 1), np.arange(T + 1)
     end = np.minimum(s[:, None] + d, T)
@@ -125,12 +129,8 @@ def _search(fits, frame, length, quiet, sung, first):
         ends.append(np.where(x > most - sung, t, at))
         ready = np.maximum(x, most - sung)
         ready[0] = -1e9
-    out, at = [], T
-    for a, b in zip(starts[::-1], ends[::-1]):
-        e = int(b[at])
-        at = int(a[e])
-        out.append((at, e))
-    return np.array(out[::-1]).T
+    ends[-1] = at                                               # what's left of the line's time is always a gap
+    return most - sung[-1], starts, ends
 
 
 class _Line:
@@ -141,7 +141,8 @@ class _Line:
         self.words = words
         self.syllables = np.array([_syllables(w) for w in words])
         self.room = float(np.log(np.clip((end - t) / max(1, self.syllables.sum()), 0.05, 3)))
-        a, b = max(0.0, t - BEFORE), min(end + 0.3, until + AFTER, len(singing) / 100 - 0.05)
+        self.at = round(max(0.0, t - BEFORE) / DT)              # the song's grid step that this line's first is
+        a, b = self.at * DT, min(end + 0.3, until + AFTER, len(singing) / 100 - 0.05)
         steps = int((b - a) / DT)
         self.ok = len(words) > 0 and steps >= max(10, 3 * len(words))
         if not self.ok:
@@ -158,11 +159,29 @@ class _Line:
         self.sung = np.append(0, np.cumsum(SUNG_GAP * voice * DT * ((x >= t - 0.1) & (x < end - 0.1))))     # the next line's voice isn't this one's gap
         self.first = -STAMP * np.minimum(np.abs(x - t), 3.0)
 
-    def place(self, pace):
+    def place(self, pace, before):
+        """Scores every layout. before: the line before it, already done."""
         u = (np.log(np.maximum(np.arange(LONGEST + 1) * DT, 0.02)) - _lengths(self.words, self.syllables, pace, self.room)[:, None]) / SPREAD
         cost = -LENGTH * 2.5 * np.log1p(u * u / 4)              # flat far out: some notes are held for long
         cost[:, 0] = -99
-        self.a, self.b = self.x[_search(self.fits, self.frame, cost, self.quiet, self.sung, self.first)]
+        first = self.first
+        if before:
+            k = np.clip(np.arange(len(first)) + self.at - before.at, 0, len(before.total) - 1)
+            first = first + np.maximum(before.total[k], before.total[-1] - OVERLAP)
+        self.total, self.starts, self.ends = _search(self.fits, self.frame, cost, self.quiet, self.sung, first)
+
+    def settle(self, by):
+        """Picks the best layout that's over by a step of the song, or the best of all if that's worth the overlap. -> the step it starts on"""
+        at = int(np.clip(by - self.at, 0, len(self.total) - 1))
+        if self.total[at] < self.total[-1] - OVERLAP:
+            at = len(self.total) - 1
+        out = []
+        for a, b in zip(self.starts[::-1], self.ends[::-1]):
+            e = b[at]
+            at = a[e]
+            out.append((at, e))
+        self.a, self.b = self.x[np.array(out[::-1]).T]
+        return self.at + at
 
 
 def _place(lines):
@@ -172,8 +191,11 @@ def _place(lines):
         return
     pace = np.median(np.repeat([l.room - 0.35 for l in lines], [len(l.words) for l in lines]))
     for _ in range(2):
-        for l in lines:
-            l.place(pace)
+        for l, before in zip(lines, [None] + lines):
+            l.place(pace, before)
+        by = np.inf
+        for l in lines[::-1]:
+            by = l.settle(by)
         steps = [np.log(np.maximum(np.diff(l.a), 0.05) / l.syllables[:-1]) for l in lines]
         if sum(map(len, steps)):
             pace = np.median(np.concatenate(steps))
@@ -276,6 +298,7 @@ class _Voice:
 
 
 def _ends(words, end, voice):
+    """end: when the next line starts, if this one is over by then."""
     for w, by in zip(words, [x["t"] for x in words[1:]] + [end]):
         t, last, until = w["t"], w.pop("last", None), w.pop("until", None)
         if last is None:                    # nothing to sing in it, so nothing to go by
@@ -335,8 +358,12 @@ def _lay(scores, db, texts, labels, stamps):
                 done[k].update(t=float(a), last=(f + int(x[:, -1].argmax())) * FRAME, until=float(b), placed=False)
             matched += len(ks) * bool(np.mean(np.clip(fit, *CLIP)) > MATCH)
         _fill(done, t, end)
-        _ends(done, end, voice)
         out.append(done)
+    after = len(db) / 100
+    for done in [ws for ws in out if ws][::-1]:
+        t = done[-1]["t"]
+        _ends(done, after if after > t else t + LONGEST * DT, voice)        # else it's another voice's line, on top of this one
+        after = done[0]["t"]
     return out, matched
 
 

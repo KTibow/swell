@@ -63,6 +63,19 @@ eq("neither is a lyric nobody sings", (all(w["t"] is not None for l in ls for w 
 scores, db = song(9, [(0, 1.04, 1.44), (1, 1.6, 2.0), (1, 3.6, 4.0)], [(0, 1.04), (2, 9)])
 ls, st = timed_by(force.force_lines, scores, db, {"text": "a b", "t": 1.0, "end": 5.0})
 eq("a word isn't put where it's quiet", at(ls[0])[1] < 2, True)
+# The first line's "b" is sung too softly to tell, and the next line opens on a clear one.
+mumbled = [{"text": "a b", "t": 1.0, "end": 3.0}, {"text": "b a", "t": 3.0, "end": 5.0}]
+scores, db = song(9, [(0, 1.04, 1.44), (1, 3.04, 3.28), (0, 3.28, 3.68)], [(0, 1.04), (2, 3.04), (3.7, 9)])
+scores[18:25, 1] = -1
+ls, st = timed_by(force.force_lines, scores, db, *mumbled)
+eq("a line doesn't take the next one's words", (near(at(ls[0]), [1.04, 1.44]), near(at(ls[1]), [3.04, 3.28])), (True, True))
+eq("no word is over as it starts", min(w["end"] - w["t"] for l in ls for w in l["words"]) > 0.05, True)
+over = [{"text": "a b", "t": 1.0, "end": 2.7}, {"text": "a", "t": 2.7, "end": 5.0}]
+ls, st = timed_by(force.force_lines, *song(9, [(0, 1.04, 1.44), (0, 2.4, 3.04), (1, 2.4, 3.04)], [(0, 1.04), (3.1, 9)]), *over)
+eq("two voices can still sing over each other", (near(at(ls[0]), [1.04, 2.4]), near(at(ls[1]), [2.4])), (True, True))
+# The model hears a held "b" as it starts and, more clearly, as it ends.
+ls, st = timed_by(force.force_lines, *song(9, [(0, 1.04, 1.44), (1, 1.44, 1.6), (1, 3.44, 3.84)], [(0, 1.04), (4, 9)]), {"text": "a b", "t": 1.0, "end": 5.0})
+eq("a held word starts where it's first heard, and lasts", (near(at(ls[0]), [1.04, 1.44]), near(at(ls[0], "end"), [1.44, 4.0], 0.2)), (True, True))
 ls, st = timed_by(force.force_plain, *heard, {"text": "a b"}, {"text": "a b"})
 eq("lyrics without times find their lines", (near([l["t"] for l in ls], [1.04, 5.04], 0.15), near(at(ls[1]), [5.04, 5.44], 0.15)), (True, True))
 eq("not when nobody sings them", timed_by(force.force_plain, *song(9, [], [(0, 9)]), {"text": "a b"}, {"text": "a b"})[0], None)
