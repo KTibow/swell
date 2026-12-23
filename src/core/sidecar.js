@@ -2,7 +2,7 @@
 // Format: docs/SIDECAR.md.
 import GLib from 'gi://GLib';
 import {dataDir, inflate, isCancelled, listNames, modified, readJson, sha256, writeJson} from './io.js';
-import {lyricPrint, sameLyrics, songAliases, tailKeys, tailProbes, trackIdentity, videoId, videoKey} from '../lib/matching.js';
+import {lyricPrint, runsPastEnd, sameLyrics, songAliases, tailKeys, tailProbes, trackIdentity, videoId, videoKey} from '../lib/matching.js';
 import {parseLrc, parseLyricsfile} from '../lib/lyricsModel.js';
 import {openTracks} from '../lib/tracks.js';
 import {STAGES, stagePath} from './stages.js';
@@ -172,11 +172,21 @@ export async function loadSidecarByLyrics(track, record, cancellable) {
     return null;
 }
 
+// Which text a song's words were timed from, kept as made_by.source, since a listing can be edited and keep its ID. Prep makes the same: source_hash in prep.py.
+export const sourceHash = rec => sha256((rec.hasWordSync && rec.lyricsfile) || rec.syncedLyrics || rec.plainLyrics || '').slice(0, 16);
+
+// A file from before that was kept is compared by its words, without the ends prep adds. If prep moved a line, that reads as an edit, and is done once more.
+const withoutEnds = text => String(text ?? '').replace(/\n *end_ms: *\d+/g, '');
+const isFrom = (doc, rec) => (doc.made_by.source ? doc.made_by.source === sourceHash(rec) : withoutEnds(doc.lyrics?.lyricsfile) === withoutEnds(rec.lyricsfile));
+
 // A song prepared with our own word timing gets lrclib's when lrclib has it: someone timed those words by hand, which is why prep prefers them too.
-// Only the lyrics change. The background and samples came from the audio and stay. Returns the new document, or null if this record isn't an improvement.
+// One that has lrclib's gets it again once that same listing was edited. Only the lyrics change. The background and samples came from the audio and stay.
+// Returns the new document, or null if this record isn't an improvement.
 export async function adoptWordSync(path, record, cancellable = null) {
     const doc = await readSidecar(path, cancellable, {analysis: false});
-    if (!doc || !record?.hasWordSync || !record.lyricsfile || record.instrumental || doc.lyrics?.instrumental === true || /word sync/.test(doc.made_by?.origin ?? ''))
+    if (!doc || !record?.hasWordSync || !record.lyricsfile || record.instrumental || runsPastEnd(record) || doc.lyrics?.instrumental === true)
+        return null;
+    if (/word sync/.test(doc.made_by?.origin ?? '') && (record.id !== doc.match?.lrclib?.id || isFrom(doc, record)))
         return null;
     const length = sidecarLength(doc);
     if (length && Math.abs((record.duration ?? 0) - length) > SAME_CUT_TOLERANCE_S)
@@ -186,7 +196,7 @@ export async function adoptWordSync(path, record, cancellable = null) {
     const core = await readJson(path, cancellable);
     const lrclib = {id: record.id, artist: record.artistName, title: record.trackName, album: record.albumName};
     await writeJson(path, {...core, match: {...core.match, lrclib}}, cancellable);
-    const next = {state: 'done', lyrics: {lyricsfile: record.lyricsfile}, made_by: {origin: 'lrclib word sync'}};
+    const next = {state: 'done', lyrics: {lyricsfile: record.lyricsfile}, made_by: {origin: 'lrclib word sync', source: sourceHash(record)}};
     await writeJson(stagePath('words', path), next, cancellable);
     await linkSidecar(path, cancellable);
     return next;
@@ -197,7 +207,7 @@ async function openSidecar(track, {path, how}, cancellable) {
     if (!doc || !(how === 'id' ? validateSidecar(doc, track.lengthSec, SAME_UPLOAD_TOLERANCE_S) : fitsTrack(doc, track.lengthSec)))
         return null;
     await remember(track, path, how, cancellable);
-    const out = {path, origin: doc.made_by?.origin ?? null, lines: null, instrumental: doc.lyrics?.instrumental === true, tracks: null};
+    const out = {path, origin: doc.made_by?.origin ?? null, lrclib: doc.match?.lrclib ?? null, lines: null, instrumental: doc.lyrics?.instrumental === true, tracks: null};
     if (doc.lyrics) {
         if (typeof doc.lyrics.lyricsfile === 'string') {
             out.lines = parseLyricsfile(doc.lyrics.lyricsfile, track.lengthSec * 1000)?.lines ?? null;

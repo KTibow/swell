@@ -12,6 +12,7 @@ import {cacheDir, listNames, readJson, sha256, writeJson} from './io.js';
 import {
     candidatesFor, cleanTitle, credits, DURATION_TOLERANCE, isSong, namings, normalize, rankFits, runsPastEnd, songAliases, songTitle, trackIdentity,
 } from '../lib/matching.js';
+import {parseLyricsfile} from '../lib/lyricsModel.js';
 
 const ASKED = 'asked.json';
 
@@ -26,6 +27,13 @@ export function missedAgo(note, durationSec) {
     const covers = note?.none || (note?.duration && Math.abs(note.duration - durationSec) <= DURATION_TOLERANCE);
     return covers ? Date.now() - note.at : Infinity;
 }
+
+// Which blob a record's lyrics go in.
+export const blobOf = rec => sha256(`${rec.lyricsfile ?? ''}\n${rec.syncedLyrics ?? ''}\n${rec.plainLyrics ?? ''}\n${rec.instrumental ? 'i' : ''}`);
+
+const hasWords = rec => !!rec.hasWordSync && !!parseLyricsfile(rec.lyricsfile ?? '')?.hasWords;
+// An edit can break a good listing: its words lose their times, or run past the end.
+const spoils = (rec, held) => !runsPastEnd(held) && (runsPastEnd(rec) || (hasWords(held) && !hasWords(rec)));
 
 export class LyricsStore {
     // once: each folder is read once and remembered, for a process that prints one list and is gone. Credits and spellings share a lot of folders.
@@ -46,10 +54,17 @@ export class LyricsStore {
         return readJson(this._blobPath(hash), cancellable);
     }
 
-    // Deduplicates by lyric content, and indexes under the record's own artist and title.
+    // Deduplicates by lyric content, and indexes under the record's own artist and title. An edited listing replaces what was held of it, unless that was
+    // better. Returns the entry that's there now.
     async putRecord(rec, cancellable = null) {
-        const body = `${rec.lyricsfile ?? ''}\n${rec.syncedLyrics ?? ''}\n${rec.plainLyrics ?? ''}\n${rec.instrumental ? 'i' : ''}`;
-        const blob = sha256(body);
+        const blob = blobOf(rec);
+        const paths = [...new Set(namings(rec).flatMap(n => songAliases(n.artist, n.title)))].map(key => cacheDir('idx', sha256(key), `${rec.id}.json`));
+        const held = paths.length ? await readJson(paths[0], cancellable) : null;
+        if (held?.blob && held.blob !== blob) {
+            const lyrics = await this.readBlob(held.blob, cancellable);
+            if (lyrics && spoils(rec, {...lyrics, duration: held.duration}))
+                return held;
+        }
         await writeJson(this._blobPath(blob), {
             id: rec.id, trackName: rec.trackName, artistName: rec.artistName, albumName: rec.albumName,
             duration: rec.duration, instrumental: !!rec.instrumental, hasWordSync: !!rec.hasWordSync,
@@ -62,9 +77,8 @@ export class LyricsStore {
             id: rec.id, artist: rec.artistName, title: rec.trackName, album: rec.albumName, duration: rec.duration, blob,
             word: !!rec.hasWordSync, synced: !!rec.syncedLyrics, plain: !!rec.plainLyrics, instrumental: !!rec.instrumental,
         };
-        const aliases = new Set(namings(rec).flatMap(n => songAliases(n.artist, n.title)));
-        await Promise.all([...aliases].map(key => writeJson(cacheDir('idx', sha256(key), `${entry.id}.json`), entry, cancellable)));
-        return blob;
+        await Promise.all(paths.map(path => writeJson(path, entry, cancellable)));
+        return entry;
     }
 
     async _folder(dir, cancellable) {
@@ -78,7 +92,8 @@ export class LyricsStore {
     // Everything saved (played before, or walked) under any credit of this artist + title, whatever its length, without the lyrics.
     async _listings(artist, title, cancellable) {
         const out = new Map();
-        for (const dir of new Set([sha256(trackIdentity(artist, title)), ...songAliases(artist, title).map(sha256)])) {
+        // The older way of filing comes last: a listing that's under both was saved again since.
+        for (const dir of new Set([...songAliases(artist, title), trackIdentity(artist, title)].map(sha256))) {
             for (const [name, e] of this.folders?.get(dir) ?? await this._folder(dir, cancellable)) {
                 // An entry from before they had names is filed under the right ones, so it's this song.
                 // Guesses by title alone, from when there were those, don't count.
@@ -120,7 +135,15 @@ export class LyricsStore {
         return null;
     }
 
-    // The same for songs that aren't playing, and how it's known: each {song, record, fits, asked, doubted}. A record that doesn't fit is lrclib's
+    // What a prepared song's words should come from: the best there is, or once they're someone's timing by hand, that same listing as it is now.
+    async findFor({origin, lrclib}, track, cancellable = null) {
+        if (!/word sync/.test(origin ?? ''))
+            return this.find(track, cancellable);
+        const listings = lrclib ? await this._listings(lrclib.artist ?? track.artist, lrclib.title ?? track.title, cancellable) : [];
+        return this._firstWhole(listings.filter(l => l.id === lrclib.id), cancellable);
+    }
+
+    // The same as find for songs that aren't playing, and how it's known: each {song, record, fits, asked, doubted}. A record that doesn't fit is lrclib's
     // nearest at some other length: it has the song, but not one the card would show at this length. Once lrclib turns out to have a song it was said
     // not to, whatever went wrong probably went wrong for the rest of that album too, so any miss from before then is in doubt.
     async answers(songs, cancellable = null) {

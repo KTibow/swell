@@ -10,9 +10,7 @@ if (what === 'catalog') {
 } else {
     const store = new LyricsStore();
     const songs = [];
-    for (const rec of JSON.parse(json)) {
-        songs.push({id: rec.id, blob: await store.putRecord(rec), artist: rec.artistName, album: rec.albumName, title: rec.trackName, duration: rec.duration,
-            instrumental: !!rec.instrumental, word: !!rec.hasWordSync, synced: !!rec.syncedLyrics, plain: !!rec.plainLyrics});
-    }
+    for (const rec of JSON.parse(json))
+        songs.push(await store.putRecord(rec));
     await writeJson(cacheDir('artists', file), {artist: name, queue: [], albums: [], asked: 1, songs, done: true, walkedAt: Date.now()});
 }

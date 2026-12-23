@@ -73,7 +73,7 @@ const stranger = {id: 3, trackName: 'Seasons', artistName: 'The Veer Union', alb
 const lrclibHas = (...json) => new LyricsService({get: async () => ({kind: 'notfound'}), search: async p => ({kind: 'ok', json: p.artist_name ? [] : json})}, new LyricsStore());
 check('a stranger\'s song of the same name and length isn\'t it', await lrclibHas(stranger).lookupRecord({artist: 'SVRGE', title: 'SEASONS', album: '', lengthSec: 240}, null) === null);
 // Swell used to take those for a player's songs, and kept them marked.
-const guessed = {id: 3, artist: 'The Veer Union', title: 'Seasons', duration: 242, blob: await new LyricsStore().putRecord(stranger), plain: true, guess: true};
+const guessed = {id: 3, artist: 'The Veer Union', title: 'Seasons', duration: 242, blob: (await new LyricsStore().putRecord(stranger)).blob, plain: true, guess: true};
 for (const key of songAliases('SVRGE', 'Guessed'))
     await writeJson(cacheDir('idx', sha256(key), '3.json'), guessed);
 const [held] = await new LyricsStore().answers([{artist: 'SVRGE', title: 'Guessed', duration: 240}]);
@@ -176,7 +176,7 @@ const folded = (list, prints = []) => {
     return f.songs.length;
 };
 const {Prefetcher} = await import('../src/core/prefetch.js');
-const walkBlob = await store.putRecord({...rec, id: 40, trackName: 'Walked', artistName: 'A', plainLyrics: 'walked', syncedLyrics: null});
+const {blob: walkBlob} = await store.putRecord({...rec, id: 40, trackName: 'Walked', artistName: 'A', plainLyrics: 'walked', syncedLyrics: null});
 const walkedSongs = await new Prefetcher(null, store).songRecords([{id: 40, artist: 'A', title: 'Stub', duration: 5, blob: walkBlob}, {id: 41, artist: 'A', title: 'Real', duration: 200, blob: walkBlob}], new SongFolder('A'));
 check('walk: a stub of a few seconds isn\'t a song', walkedSongs.map(r => r.trackName).join() === 'Real');
 const printA = lyricPrint(lrc(words)), printB = lyricPrint(lrc(words.map(w => `${w}x`)));

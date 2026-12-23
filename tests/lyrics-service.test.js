@@ -216,7 +216,7 @@ const loop = new GLib.MainLoop(null, false);
     }
     // 12. A prepared song takes lrclib's word timing when it turns up, and keeps what came from the audio
     {
-        const {adoptWordSync, readSidecar} = await import('../src/core/sidecar.js');
+        const {adoptWordSync, readSidecar, sourceHash} = await import('../src/core/sidecar.js');
         const {stagePath} = await import('../src/core/stages.js');
         const {cacheDir, dataDir, listNames, prepSources, readJson, sha256, writeJson} = await import('../src/core/io.js');
         const path = dataDir('tracks', 'adopt.json');
@@ -232,9 +232,32 @@ const loop = new GLib.MainLoop(null, false);
         eq('adopt: taken', !!await adoptWordSync(path, word), true);
         const after = await readSidecar(path);
         eq('adopt: lyrics are lrclib\'s', after.lyrics.lyricsfile, lyricsfile);
-        eq('adopt: says so, without the old counts', after.made_by, {separator: 'x', origin: 'lrclib word sync'});
+        eq('adopt: says so, without the old counts', after.made_by, {separator: 'x', origin: 'lrclib word sync', source: sourceHash(word)});
         eq('adopt: keeps what came from the audio', [after.analysis, after.samples], [analysis.analysis, {hits: []}]);
+        eq('adopt: prep makes the same source', sourceHash({syncedLyrics: 'x', plainLyrics: 'y'}), '2d711642b726b044');
         eq('adopt: once', await adoptWordSync(path, word), null);
+        // Its listing edited since: only that one's newer text is taken, whatever prep did to the older one.
+        {
+            const edited = {...word, lyricsfile: lyricsfile.replace('1500', '1600')}, words = stagePath('words', path);
+            const prepped = text => text.replace('        start_ms: 1000\n', '        start_ms: 1100\n        end_ms: 1400\n');
+            const set = (text, more) => writeJson(words, {state: 'done', lyrics: {lyricsfile: text}, made_by: {origin: 'lrclib word sync', ends: 'voice', ...more}});
+            await set(prepped(lyricsfile), {source: sourceHash(word)});
+            eq('edited: not when it wasn\'t, though prep moved a word', await adoptWordSync(path, word), null);
+            eq('edited: another listing refused', await adoptWordSync(path, {...edited, id: 8}), null);
+            eq('edited: past the end refused', await adoptWordSync(path, {...edited, lyricsfile: lyricsfile.replace('start_ms: 1000', 'start_ms: 999000'), syncedLyrics: '[16:39.00] hello there'}), null);
+            eq('edited: without word timing refused', await adoptWordSync(path, {...edited, hasWordSync: false}), null);
+            eq('edited: taken, for prep to give it ends', (await adoptWordSync(path, edited))?.made_by, {origin: 'lrclib word sync', source: sourceHash(edited)});
+            await set(lyricsfile.replace('        start_ms: 1000\n', '        start_ms: 1000\n        end_ms: 1400\n'));
+            eq('edited: no source, and only the ends differ', await adoptWordSync(path, word), null);
+            eq('edited: no source, and a start differs', !!await adoptWordSync(path, edited), true);
+            // Played: the store's newer text shows at once, and nothing is asked.
+            const store = new LyricsStore(), full = {...rec('Truth', 'Cloud', 265, {id: 7, albumName: 'Album'}), ...word};
+            await adoptWordSync(path, full);
+            await store.putRecord({...full, lyricsfile: edited.lyricsfile});
+            const offline = new FakeClient(() => ({kind: 'fail', retryAfterMs: 0}));
+            await new LyricsService(offline, store)._run(track('Truth', 'Cloud', 265), null, null);
+            eq('edited: a play takes it from the store', [(await readSidecar(path)).lyrics.lyricsfile, offline.calls.length], [edited.lyricsfile, 0]);
+        }
         // Stale-while-revalidate: a played prepared song asks lrclib at most once a day, quietly, and takes hand timing.
         {
             const {LyricsService: Svc} = await import('../src/core/lyrics.js');

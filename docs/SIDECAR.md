@@ -13,7 +13,7 @@ The times swell works out are the prepared audio's. When most lines of lrclib's 
 
 ```
 ~/.local/share/swell/tracks/<key>.json             what song it is: version, match, the tools that made it
-~/.local/share/swell/stages/words-3/<key>.json     lyrics, and made_by's origin and word counts
+~/.local/share/swell/stages/words-3/<key>.json     lyrics, and made_by's origin, source and word counts
 ~/.local/share/swell/stages/analysis-3/<key>.json  analysis: the background's tracks
 ~/.local/share/swell/stages/beats/<key>.json       rhythm. Only prep reads it, to plan the background
 ~/.local/share/swell/stages/samples/<key>.json     samples
@@ -61,7 +61,7 @@ The length check above is what keeps a different cut of the song from picking up
     "title": "Diffuse",
     "duration_s": 226.9                 // recommended; omit to accept any length
   },
-  "made_by": {"separator": "HTD_11k", "asr": "cohere", "origin": "lrclib line sync + forced alignment", "lyric_words": 300, "matched": 280, "placed": 4, "offset": 0.0},   // what the song index shows
+  "made_by": {"separator": "HTD_11k", "asr": "cohere", "origin": "lrclib line sync + forced alignment", "source": "9f86d081884c7d65", "lyric_words": 300, "matched": 280, "placed": 4, "offset": 0.0},   // what the song index shows
 
   // Optional. Absent: lyrics come from lrclib as usual, the analysis below still applies.
   "lyrics": {
@@ -119,3 +119,5 @@ gjs -m tools/sidecar.js make --artist "acloudyskye" --title "Diffuse" --duration
 ```
 
 A sidecar's lyrics can change after it's made. When lrclib has the song with word timing done by hand, that replaces our own timing in place, `made_by.origin` becomes `lrclib word sync`, and the background and samples stay. If it's by one of your artists, prep adds the words' ends later. A prepared song that plays shows its own timing at once and then asks lrclib in the background, at most once a day per song (a remembered miss stands for its 3 days), and swaps hand timing in as soon as it finds it.
+
+A listing on lrclib can also be edited and keep its ID. `made_by.source` is the start of a SHA-256 of the text the words came from: the word-synced lyrics as lrclib had them, or else the line-synced or plain ones. When the store has that same listing with other word timing, it replaces the old, and prep adds the ends again. Edited lines without word timing mean the words are timed again. In a file from before there was a `source`, word timing is compared with the listing's directly, apart from the ends, and edited lines aren't noticed.

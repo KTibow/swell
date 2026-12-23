@@ -165,8 +165,8 @@ nothing for. It sends one search every 1.5 s at most, so a long list takes a whi
 restart.
 
 If lrclib is busy, the row says so, and Swell tries again after 15 s, then waits longer each time, up to 15 minutes. It goes
-through each artist again about once a week for new songs. A single song lrclib didn't have is asked about again after about
-30 days, or 3 if you play it.
+through each artist again about once a week for new songs and edited lyrics. A single song lrclib didn't have is asked about
+again after about 30 days, or 3 if you play it.
 
 ## The background
 

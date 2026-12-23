@@ -59,7 +59,7 @@ async function listOf(d) {
             const words = s.words ?? `words of ${s.title} ${s.id}`;
             const rec = {id: s.id, artistName: s.artist, trackName: s.title, albumName: s.album, duration: s.duration, instrumental: !!s.instrumental, hasWordSync: !!s.word,
                 plainLyrics: s.plain ? words : null, syncedLyrics: s.synced ? `[${s.starts ?? '00:01.00'}] ${words}` : null};
-            songs.push({...s, blob: await store.putRecord(rec)});
+            songs.push({...s, blob: (await store.putRecord(rec)).blob});
         }
         await writeJson(own('artists', w.artist), {...w, songs});
     }
@@ -214,6 +214,7 @@ const word = {id: 5, hasWordSync: true, lyricsfile: 'y'}, line = {id: 6, syncedL
 check('rebuild: word over line over plain over none', worthRebuilding(madeFrom('lrclib line sync + alignment'), word) && worthRebuilding(madeFrom('lrclib plain lyrics + alignment'), line) && worthRebuilding(madeFrom(null), plain));
 check('rebuild: not sideways or down', !worthRebuilding(madeFrom('lrclib line sync + alignment'), line) && !worthRebuilding(madeFrom('lrclib word sync'), word) && !worthRebuilding(madeFrom('lrclib word sync'), plain));
 check('rebuild: not for the listing it was built from', !worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 5}}), word));
+check('rebuild: for that one again once it\'s edited, if it has as much', worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 6}}), line, true) && !worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 7}}), plain, true) && !worthRebuilding(madeFrom('lrclib word sync', {lrclib: {id: 5}}), word, true));
 check('rebuild: an instrumental stays one', !worthRebuilding(madeFrom('', {instrumental: true}), word) && !worthRebuilding(madeFrom(null), {...line, instrumental: true}));
 check('asks again: nothing to show, or too few words heard', worthAskingAgain(madeFrom(null)) && worthAskingAgain(madeFrom('lrclib line sync + alignment', {lyricWords: 100, matched: 20})));
 check('asks again: not with word timing from lrclib, or for an instrumental', worthAskingAgain(madeFrom('lrclib line sync + alignment', {lyricWords: 100, matched: 90})) && !worthAskingAgain(madeFrom('lrclib word sync')) && !worthAskingAgain(madeFrom('', {instrumental: true})));

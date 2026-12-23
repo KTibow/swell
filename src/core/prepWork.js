@@ -8,7 +8,7 @@ import {cacheDir, dataDir, listNames, readJson, sha256, writeJson} from './io.js
 import {missedAgo} from './lyricsStore.js';
 import {Outage, Prefetcher} from './prefetch.js';
 import {hasStage, STAGES} from './stages.js';
-import {adoptWordSync, alreadyPrepared, readSidecar} from './sidecar.js';
+import {adoptWordSync, alreadyPrepared, readSidecar, sourceHash} from './sidecar.js';
 import {mergeArtists} from '../lib/artistList.js';
 import {artistsMatch, cleanArtist, normalize, runsPastEnd, SongFolder, songTier, splitArtists} from '../lib/matching.js';
 import {summarizeSidecar} from '../lib/songIndex.js';
@@ -57,7 +57,8 @@ const uploadsOf = (uploads, artist) => {
 // Only the counts: the rest of an entry is a summary, and the song's real record must not lose to it.
 const timersOf = held => Object.fromEntries(Object.entries(held ?? {}).filter(([k]) => ['not_before', 'lyric_tries', 'network_tries', 'crashes', 'deferred'].includes(k)));
 
-export const recordFor = (store, song, c = null) => store.find({artist: song.artist, title: song.title, album: '', lengthSec: song.duration ?? 0}, c);
+const asTrack = song => ({artist: song.artist, title: song.title, album: '', lengthSec: song.duration ?? 0});
+export const recordFor = (store, song, c = null) => store.find(asTrack(song), c);
 
 async function allSidecars(c, wanted = () => true) {
     const names = (await listNames(dataDir('tracks'), c)).filter(n => n.endsWith('.json') && wanted(n));
@@ -94,7 +95,7 @@ async function unfinished(sidecars, store, c) {
     const sampleIndex = !!await readJson(dataDir('sample-index', 'manifest.json'), c);
     for (const s of sidecars) {
         const record = await recordFor(store, s, c);
-        const better = !runsPastEnd(record) && worthRebuilding(s, record);
+        const better = !runsPastEnd(record) && worthRebuilding(s, record, !!record && !!s.source && s.source !== sourceHash(record));
         // Made from the wrong upload: all of it again, from one that's found by the listing's length.
         if (s.wrongCut) {
             const {video, ...song} = again(s);
@@ -295,11 +296,13 @@ export const askAboutClicked = async (walker, c = null) => askAgain(walker, awai
 export async function recheckSongs(artists, walker, c = null) {
     const due = [];
     for (const s of await allSidecars(c)) {
-        if (!worthAskingAgain(s) || !artists.some(n => artistsMatch(s.artist, n)))
+        if (s.instrumental || !artists.some(n => artistsMatch(s.artist, n)))
             continue;
-        // What's already in the store needs no asking.
-        const held = await recordFor(walker.store, s, c);
+        // What's already in the store needs no asking, and that's where the walk just put any edits it saw.
+        const held = await walker.store.findFor(s, asTrack(s), c);
         if (held?.hasWordSync && await adoptWordSync(dataDir('tracks', s.file), held, c))
+            continue;
+        if (!worthAskingAgain(s))
             continue;
         const at = (await walker.store.asked(s, c))?.at ?? 0;
         if (Date.now() - at > RECHECK_EVERY_MS)

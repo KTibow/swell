@@ -11,7 +11,7 @@ import Gio from 'gi://Gio';
 import {knownReleases} from './albumCatalogs.js';
 import {cacheDir, dataDir, ensureDir, loadBytes, nameFraction, readJson, sha256, sleep, writeJson} from './io.js';
 import {SEARCH_PAGE} from './lyrics.js';
-import {missedAgo} from './lyricsStore.js';
+import {blobOf, missedAgo} from './lyricsStore.js';
 import {alreadyPrepared} from './sidecar.js';
 import {catalogTracks, releaseKey} from '../lib/albumCatalog.js';
 import {acceptExact, artistsMatch, isSong, lyricPrint, normalize, rankFits, runsPastEnd, searchFor, songTier} from '../lib/matching.js';
@@ -32,11 +32,6 @@ const lockPath = () => cacheDir('walk.lock');
 const now = () => Math.floor(Date.now() / 1000);
 // Each name's own share of a schedule, so what was asked about in one go doesn't come due in one go.
 const about = (ms, name) => ms * (0.75 + nameFraction(normalize(name)) / 2);
-
-const listingOf = rec => ({
-    id: rec.id, artist: rec.artistName, album: rec.albumName, title: rec.trackName, duration: rec.duration, instrumental: !!rec.instrumental,
-    word: !!rec.hasWordSync, synced: !!rec.syncedLyrics, plain: !!rec.plainLyrics,
-});
 
 // What was played by them, for the songs their catalog doesn't have.
 const playedBy = async (artist, c) => Object.values(await readJson(dataDir('played-songs.json'), c) ?? {})
@@ -192,14 +187,20 @@ export class Prefetcher {
         return {pending: names.filter(a => !walks.get(a).done)};
     }
 
-    // Keeps what a search listed, if it's by this artist. Returns what's new.
+    // Keeps what a search listed, if it's by this artist. One it knows is saved again if its lyrics were edited. Returns only the listings that are new.
     async _keep(st, listed, c) {
-        const seen = new Set(st.songs.map(s => s.id)), fresh = [];
+        const known = new Map(st.songs.map(s => [s.id, s])), fresh = [];
         for (const rec of listed) {
-            if (seen.has(rec.id) || !artistsMatch(rec.artistName, st.artist))
+            const held = known.get(rec.id);
+            if (held?.blob === blobOf(rec) || !artistsMatch(rec.artistName, st.artist))
                 continue;
-            seen.add(rec.id);
-            fresh.push({...listingOf(rec), blob: await this.store.putRecord(rec, c)});
+            const entry = await this.store.putRecord(rec, c);
+            if (held) {
+                Object.assign(held, entry);
+            } else {
+                known.set(rec.id, entry);
+                fresh.push(entry);
+            }
         }
         st.songs.push(...fresh);
         return fresh;

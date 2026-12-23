@@ -210,7 +210,7 @@ async function oldFiles() {
     listArtists('Older');
     await catalog('Older', [['Old LP', 'Saved', 'Missed', 'Prepared', 'Rough']]);
     const saved = rec(400, 'Older', 'Saved', 'Old LP');
-    const blob = await store.putRecord(saved);
+    const {blob} = await store.putRecord(saved);
     for (const key of songAliases('Older', 'Saved'))
         await writeJson(cacheDir('idx', sha256(key), '400.json'), {id: 400, duration: 200, blob, word: false, synced: true, plain: true, instrumental: false});
     const resolved = title => cacheDir('resolved-2', `${sha256([normalize('Older'), normalize(title), 100].join('\n'))}.json`);

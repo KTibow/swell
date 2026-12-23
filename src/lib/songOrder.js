@@ -116,8 +116,10 @@ export function builtRank(sidecar) {
     return /word sync/.test(sidecar.origin ?? '') ? 3 : /line sync/.test(sidecar.origin ?? '') ? 2 : /plain/.test(sidecar.origin ?? '') ? 1 : 0;
 }
 
-// Whether this listing is worth preparing a song again for. Having been built from this very listing settles it, whatever came of it.
-export const worthRebuilding = (sidecar, rec) => !!rec && !rec.instrumental && rec.id !== sidecar.lrclib?.id && lyricRank(rec) > builtRank(sidecar);
+// Whether this listing is worth preparing a song again for. Having been built from this very listing settles it, whatever came of it, until
+// someone edits it. Word timing done by hand doesn't take preparing: adoptWordSync puts it in.
+export const worthRebuilding = (sidecar, rec, edited = false) => !!rec && !rec.instrumental && (rec.id === sidecar.lrclib?.id
+    ? edited && !rec.hasWordSync && lyricRank(rec) >= builtRank(sidecar) : lyricRank(rec) > builtRank(sidecar));
 
 // A prepared song lrclib may have something better for by now: anything short of word timing done by hand. Its chip says "Check this" or "No lyrics".
 export function worthAskingAgain(s) {

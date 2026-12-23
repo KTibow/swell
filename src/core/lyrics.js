@@ -106,14 +106,12 @@ export class LyricsService {
         });
         onSidecar?.(sidecar);
         if (sidecar?.lines?.length) {
-            // An artist walk may have found this song word-synced since it was prepared. No network here: the sidecar is ready to show.
-            if (!/word sync/.test(sidecar.origin ?? '')) {
-                const indexed = await this.store.find(track, cancellable);
-                if (indexed?.hasWordSync && await adoptWordSync(sidecar.path, indexed, cancellable)) {
-                    const fresh = await loadSidecar(track, cancellable);
-                    if (fresh?.lines?.length)
-                        return fromSidecar(fresh);
-                }
+            // An artist walk may have found this song word-synced since it was prepared, or its listing edited. No network here: the sidecar is ready to show.
+            const indexed = await this.store.findFor(sidecar, track, cancellable);
+            if (indexed?.hasWordSync && await adoptWordSync(sidecar.path, indexed, cancellable)) {
+                const fresh = await loadSidecar(track, cancellable);
+                if (fresh?.lines?.length)
+                    return fromSidecar(fresh);
             }
             return fromSidecar(sidecar);
         }

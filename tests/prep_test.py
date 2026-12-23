@@ -393,6 +393,12 @@ for order in ("{start}{words}", "{words}{start}"):
     lines, times = redone(by_hand([("so ", 4000), ("very ", 9000), ("now", 10000)], order))
     eq("a word over 4 s before the next: that line is timed again", (lines, times[2:]), ([[("I'd ", 1), ("go", 2)], [("so ", 9.2), ("very ", 9.5), ("now", 10.1)]], [(9.2, 9.5), (9.5, 10.1), (10.1, 11)]))
 eq("and looked for where most of its words are", asked[:2], [1, 9])
+moved = wrote["doc"]
+eq("which text they came from is kept, whatever was moved", moved["made_by"]["source"], prep_mod.source_hash({"hasWordSync": True, "lyricsfile": by_hand([("so ", 4000), ("very ", 9000), ("now", 10000)], order)}))
+eq("the extension makes the same", prep_mod.source_hash({"syncedLyrics": "x", "plainLyrics": "y"}), "2d711642b726b044")
+prep_mod._write_json(prep_mod.stage_path("words", os.path.join(d, "one.json")), {"state": "done", "lyrics": moved["lyrics"], "made_by": {"origin": "lrclib word sync", "source": "theirs"}})
+p._process("A", "T", 1, "x", {}, os.path.join(d, "one.json"), d, {"t0": 0}, only=["words"])
+eq("and still is when lrclib isn't asked again", wrote["doc"]["made_by"]["source"], "theirs")
 clearer = False
 eq("unless its own times are heard as well", redone(by_hand([("so ", 4000), ("very ", 9000), ("now", 10000)]))[0][1], [("so ", 4), ("very ", 9), ("now", 10)])
 heard = np.full((200, 2), -5.0)

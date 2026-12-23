@@ -1,4 +1,5 @@
 """One song, start to finish: audio -> stems -> words -> sidecar. Idempotent: a song with a sidecar is skipped."""
+import hashlib
 import json
 import os
 import re
@@ -79,6 +80,12 @@ def lyricsfile(artist, title, duration, lines):
             for w in ws:
                 y += [f"      - text: {json.dumps(w['text'], ensure_ascii=False)}", f"        start_ms: {ms(w['t'])}", f"        end_ms: {ms(w['end'])}"]
     return "\n".join(y) + "\n"
+
+
+def source_hash(record):
+    """Which text a song's words were timed from, as sourceHash in core/sidecar.js has it: a listing can be edited and keep its ID."""
+    text = (record.get("hasWordSync") and record.get("lyricsfile")) or record.get("syncedLyrics") or record.get("plainLyrics") or ""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def word_times(lyrics):
@@ -324,10 +331,11 @@ class Prep:
         texts = [] if instrumental else [t.strip() for t in (plain or "").splitlines() if t.strip()]
         # The words' starts are already timed, by a person or a program: the file doesn't say which. Mostly they beat our own.
         by_hand = record["lyricsfile"] if (record or {}).get("hasWordSync") and record.get("lyricsfile") and not instrumental else None
+        made_from = source_hash(record or {})
         if only and "words" in only and not by_hand:
             before = _read_stage("words", dest)
             if "word sync" in before.get("made_by", {}).get("origin", ""):
-                by_hand = before["lyrics"]["lyricsfile"]
+                by_hand, made_from = before["lyrics"]["lyricsfile"], before["made_by"].get("source")
         # With no lyrics, the song gets its visuals and none. The speech model used to write them itself, and too many of its lines were wrong.
         hand = hand_words(by_hand) if by_hand and doing("words") else []
         timing = doing("words") and (any(l["slipped"] for l in hand) if by_hand else bool(known or texts))
@@ -368,6 +376,8 @@ class Prep:
         source, lines, stats = None, None, {}
         if by_hand:
             source, stats = {"lyricsfile": by_hand}, {"origin": "lrclib word sync"}
+            if made_from:
+                stats["source"] = made_from
             if hand:
                 self.stage("timing words")
                 force.end_words(hand, loud)
@@ -383,6 +393,7 @@ class Prep:
             lines = [dict(l, words=force.words(l["text"])) for l in known or [{"text": t} for t in texts]]
             lines, stats = self._time_words(wav, lines, loud, stamped=bool(known))
             stats["origin"] = f"lrclib {'line sync' if known else 'plain lyrics'} + forced alignment"
+            stats["source"] = made_from
             mark("align")
         found = self._samples(stem16) if stem16 else None
         mark("samples")
@@ -439,7 +450,7 @@ def _write_sidecar(path, doc, only=None):
     """The song's identity in tracks/, and a file for each stage in its own folder, so one can be measured or cleared across every song. Every stage gets a file
     that says what happened, because a missing one means something went wrong. only: just these stages, of a song that's already there. Docs: SIDECAR.md."""
     made_by = dict(doc.get("made_by", {}))
-    timing = {k: made_by.pop(k) for k in ("origin", "ends", "lyric_words", "matched", "heard") if k in made_by}
+    timing = {k: made_by.pop(k) for k in ("origin", "source", "ends", "lyric_words", "matched", "heard") if k in made_by}
     words = {"state": "done", "lyrics": doc["lyrics"], "made_by": timing} if "lyrics" in doc else {"state": "none", "reason": "no words timed" if timing else "no lyrics to time"}
     analysis = {"state": "done", "analysis": doc.get("analysis")}
     found = {"state": "done", "samples": doc["samples"]} if "samples" in doc else {"state": "none", "reason": "no sample index, or it failed"}

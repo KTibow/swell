@@ -429,6 +429,48 @@ async function walkOnce() {
     await new Prefetcher(client, store, {spacingMs: 1}).walk(['Fresh Band']);
 }
 
+// A listing edited on lrclib under the ID it had: the search that lists it has the new lyrics.
+async function edits() {
+    const lyricsfile = (at, title = 'Tuned') => `version: '1.0'\nlines:\n- text: ${title}\n  start_ms: 1000\n  end_ms: 5000\n  words:\n  - text: ${title}\n    start_ms: ${at}\n`;
+    const tuned = (at, more = {}) => ({...song(50, 'Edit Band', 'Tuned', 'E'), hasWordSync: true, lyricsfile: lyricsfile(at), ...more});
+    const other = song(51, 'Edit Band', 'Other', 'E');
+    const publish = (...recs) => write(`${server}/records.json`, JSON.stringify([...RECORDS, ...recs]));
+    const walk = async () => {
+        if (GLib.file_test(walkFile('Edit Band'), GLib.FileTest.EXISTS))
+            age(walkFile('Edit Band'), 'walkedAt', 9);
+        const before = requests();
+        const walker = new Prefetcher(client, store, {spacingMs: 1});
+        await walker.walk(['Edit Band']);
+        await recheckSongs(['Edit Band'], walker);
+        return requests() - before;
+    };
+    const held = async () => (await store.find(track('Edit Band', 'Tuned')))?.lyricsfile;
+    const words = dataDir('stages', 'words-3', 'tuned.json'), starts = () => Number(/start_ms: (\d+)\n *$/.exec(JSON.parse(read(words)).lyrics.lyricsfile)?.[1]);
+    publish(tuned(1000), other);
+    await walk();
+    GLib.mkdir_with_parents(dataDir('stages', 'words-3'), 0o755);
+    GLib.mkdir_with_parents(dataDir('tracks'), 0o755);
+    write(dataDir('tracks', 'tuned.json'), JSON.stringify({version: 1, match: {artist: 'Edit Band', title: 'Tuned', duration_s: 200, audio_s: 200, lrclib: {id: 50, artist: 'Edit Band', title: 'Tuned'}}, made_by: {}}));
+    write(words, JSON.stringify({state: 'done', lyrics: {lyricsfile: lyricsfile(1000)}, made_by: {origin: 'lrclib word sync'}}));
+    const usual = await walk();
+    check('edited: nothing changed, nothing happens', starts() === 1000 && !JSON.parse(read(words)).made_by.source);
+    publish(tuned(1200), other);
+    const cost = await walk();
+    const walked = JSON.parse(read(walkFile('Edit Band'))).songs;
+    check('edited: the next search saves it, with no request more', await held() === lyricsfile(1200) && cost === usual, `${cost} of ${usual}`);
+    check('edited: the walk has it once', walked.length === 2 && (await store.readBlob(walked.find(s => s.id === 50).blob)).lyricsfile === lyricsfile(1200));
+    check('edited: the prepared song has it too', starts() === 1200);
+    publish(tuned(1300, {hasWordSync: false, lyricsfile: null}), other);
+    await walk();
+    check('edited: word timing isn\'t lost', await held() === lyricsfile(1200) && starts() === 1200);
+    publish(tuned(1300, {syncedLyrics: '[09:00.00] Tuned'}), other);
+    await walk();
+    check('edited: nor lyrics that fit for ones past the end', await held() === lyricsfile(1200) && starts() === 1200);
+    publish(other, {...tuned(1400), id: 52});
+    await walk();
+    check('edited: another listing changes nothing in the prepared song', starts() === 1200);
+}
+
 // A prepared song with nothing to show gets asked about again, past a remembered miss, and only about once a week.
 async function recheck() {
     const write2 = (file, artist, title, origin) => write(dataDir('tracks', file), JSON.stringify({version: 1, match: {artist, title, duration_s: 200, audio_s: 200}, made_by: {origin}}));
@@ -497,6 +539,7 @@ try {
     await streamed();
     await lockAcrossProcesses();
     await refresh();
+    await edits();
     await recheck();
     await clicked();
 } catch (e) {
