@@ -13,7 +13,7 @@ The times swell works out are the prepared audio's. When most lines of lrclib's 
 
 ```
 ~/.local/share/swell/tracks/<key>.json             what song it is: version, match, the tools that made it
-~/.local/share/swell/stages/words-3/<key>.json     lyrics, and made_by's origin, source and word counts
+~/.local/share/swell/stages/words-4/<key>.json     lyrics, and made_by's origin, source and word counts
 ~/.local/share/swell/stages/analysis-3/<key>.json  analysis: the background's tracks
 ~/.local/share/swell/stages/beats/<key>.json       rhythm. Only prep reads it, to plan the background
 ~/.local/share/swell/stages/samples/<key>.json     samples

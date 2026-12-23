@@ -170,7 +170,7 @@ export const modified = path => new Promise(resolve => {
 
 // Where each stage of a prepared song goes, in stages/. A stage whose results change shape, or get a lot better, gets a new name, here and in paths.py. Then no song has it, your artists'
 // songs get it done, and the old folder is deleted.
-export const STAGE_FOLDERS = {words: 'words-3', analysis: 'analysis-3', beats: 'beats', samples: 'samples'};
+export const STAGE_FOLDERS = {words: 'words-4', analysis: 'analysis-3', beats: 'beats', samples: 'samples'};
 
 // What the list of songs to prepare and the Songs page are worked out from, which is everything that can change them. Cheap to ask: each is one stat.
 // Saving lyrics always writes to blobs/, and a miss for a song nothing was known about makes a folder in idx/.

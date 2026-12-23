@@ -445,10 +445,10 @@ async function edits() {
         return requests() - before;
     };
     const held = async () => (await store.find(track('Edit Band', 'Tuned')))?.lyricsfile;
-    const words = dataDir('stages', 'words-3', 'tuned.json'), starts = () => Number(/start_ms: (\d+)\n *$/.exec(JSON.parse(read(words)).lyrics.lyricsfile)?.[1]);
+    const words = dataDir('stages', 'words-4', 'tuned.json'), starts = () => Number(/start_ms: (\d+)\n *$/.exec(JSON.parse(read(words)).lyrics.lyricsfile)?.[1]);
     publish(tuned(1000), other);
     await walk();
-    GLib.mkdir_with_parents(dataDir('stages', 'words-3'), 0o755);
+    GLib.mkdir_with_parents(dataDir('stages', 'words-4'), 0o755);
     GLib.mkdir_with_parents(dataDir('tracks'), 0o755);
     write(dataDir('tracks', 'tuned.json'), JSON.stringify({version: 1, match: {artist: 'Edit Band', title: 'Tuned', duration_s: 200, audio_s: 200, lrclib: {id: 50, artist: 'Edit Band', title: 'Tuned'}}, made_by: {}}));
     write(words, JSON.stringify({state: 'done', lyrics: {lyricsfile: lyricsfile(1000)}, made_by: {origin: 'lrclib word sync'}}));

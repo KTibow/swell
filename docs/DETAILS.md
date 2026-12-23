@@ -337,7 +337,7 @@ after 4 s. Before a pause, that's usually 0.08 s early inside a line and 0.15 s 
 hand in ten songs. An echo or a backing voice as loud as the singer can hold a word for up to 2.6 s too long.
 
 It does worst on heavily processed vocals. Every word still gets a time then, but it can be wrong. The Songs page shows where
-in a song that's likely, going by how clearly each line was heard. In eleven songs timed by hand, about three out of four
+in a song that's likely, going by how clearly each line was heard. In eleven songs timed by hand, about three out of five
 marked lines were noticeably off, but it only marked a third of all the lines that were.
 
 The model is [Cohere Transcribe 2.0 Nano](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX), which knows

@@ -376,7 +376,7 @@ const loop = new GLib.MainLoop(null, false);
         await oldWords('theirs.json', {lyrics: {lyricsfile: 'by hand'}, made_by: {origin: 'lrclib word sync'}});
         await oldWords('no-words.json', {lyrics: {instrumental: true}});
         await dropOldStages();
-        eq('old shapes go by themselves, and nothing else', (await listNames(dataDir('stages'))).sort(), ['analysis-3', 'beats', 'samples', 'words-3']);
+        eq('old shapes go by themselves, and nothing else', (await listNames(dataDir('stages'))).sort(), ['analysis-3', 'beats', 'samples', 'words-4']);
         eq('old shapes: the song keeps what it has', stagesDue(song, true), []);
         eq('old words: ours are due again, timing by hand and instrumentals move', ['ours.json', 'theirs.json', 'no-words.json'].map(f => hasStage('words', f)), [false, true, true]);
         eq('old words: moved whole', (await readJson(stagePath('words', 'theirs.json'))).lyrics, {lyricsfile: 'by hand'});
