@@ -118,7 +118,7 @@ Word tokens keep their own trailing whitespace, as Lyricsfile specifies:
 gjs -m tools/sidecar.js make --artist "acloudyskye" --title "Diffuse" --duration 226.9 --lyricsfile song.synced.yaml
 ```
 
-`made_by.unsure` has the `[start, end]` of each line that was hardly heard where our timing put it, in seconds, and `made_by.sung_lines` says how many lines there were to hear. The song index draws the first as yellow, unless it's over half of them: then the lyrics are probably another song's. Lyrics timed before these were kept have neither, which says nothing about their timing.
+`made_by.unsure` has the `[start, end]` of each line that was hardly heard where our timing put it, in seconds, and `made_by.sung_lines` says how many lines there were to hear. The song index draws the first in yellow, or in red when it's over half of them, as the lyrics are probably another song's then. Lyrics timed before these were kept have neither, which says nothing about their timing.
 
 A sidecar's lyrics can change after it's made. When lrclib has the song with word timing done by hand, that replaces our own timing in place, `made_by.origin` becomes `lrclib word sync`, and the background and samples stay. If it's by one of your artists, prep adds the words' ends later. A prepared song that plays shows its own timing at once and then asks lrclib in the background, at most once a day per song (a remembered miss stands for its 3 days), and swaps hand timing in as soon as it finds it.
 

@@ -16,13 +16,14 @@ def key(a, t):
     return subprocess.run(["gjs", "-m", f"{repo}/src/helper/sidecar-key.js", a, t], capture_output=True, text=True, env=env).stdout.strip()
 
 
-def sidecar(a, t, d, origin=None, album=None, rid=None, stats=None, samples=None, yid=None, lyr=True, inst=False):
+def sidecar(a, t, d, origin=None, album=None, rid=None, stats=None, samples=None, yid=None, lyr=True, inst=False, lines=None):
     m = {"artist": a, "title": t, "duration_s": d, "audio_s": d + 0.2}
     if rid:
         m["lrclib"] = {"id": rid, "artist": a, "title": t, "album": album}
     if yid:
         m["youtube"] = {"ids": [yid], "album": album}
-    y = 'version: "1.0"\nmetadata:\n  title: x\n  artist: x\nlines:\n' + "".join(f'  - text: "line {i} of {t}"\n    start_ms: {i * 4000 + 2000}\n    end_ms: {i * 4000 + 5500}\n' for i in range(12))
+    line = lambda i, a, b: f'  - text: "line {i} of {t}"\n    start_ms: {a:.0f}\n    end_ms: {b:.0f}\n' + (f'    words:\n      - text: "line"\n        start_ms: {a:.0f}\n        end_ms: {b:.0f}\n' if lines else "")
+    y = 'version: "1.0"\nmetadata:\n  title: x\n  artist: x\nlines:\n' + "".join(line(i, a * 1000, b * 1000) for i, (a, b) in enumerate(lines or [(i * 4 + 2, i * 4 + 5.5) for i in range(12)]))
     doc = {"version": 1, "match": m, "made_by": {"separator": "HTD_11k", "asr": "cohere", **(stats or {}), **({"origin": origin} if origin else {})},
            "analysis": {"tracks": {"hz": 60, "frames": 4800, "of": {}, "data": noise}}}
     if inst:
@@ -89,19 +90,21 @@ if mode == "long":
     sys.exit(0)
 
 if mode == "timing":
-    # What a card says about how its own words were timed.
-    def song(i, t, d, origin="lrclib line sync + forced alignment", **stats):
-        sidecar("Velvet Tide", t, d, origin, "Low Water", 100 + i, stats, {"index": "x", "seconds": 1, "voiced": 0.5, "hits": []}, "aaaaaaaaaaa")
+    # What a card says about how its own words were timed. sung: the parts with singing, a line every 3.6 s. unsure: which of all those lines.
+    def song(i, t, d, sung, unsure=None, origin="lrclib line sync + forced alignment"):
+        lines = [(a + k * 3.6, a + k * 3.6 + 3.2) for a, n in sung for k in range(n)]
+        stats = {} if unsure is None else {"sung_lines": len(lines), "unsure": [lines[k] for k in unsure]}
+        sidecar("Velvet Tide", t, d, origin, "Low Water", 100 + i, stats, {"index": "x", "seconds": 1, "voiced": 0.5, "hits": []}, "aaaaaaaaaaa", lines=lines)
         return L(100 + i, "Velvet Tide", "Low Water", t, d, word="word" in origin)
-    lines = lambda *spans: [list(s) for s in spans]
+    verses = [(14, 9), (58, 8), (101, 10), (152, 7)]
     walk("Velvet Tide", [
-        song(1, "Every Line Heard", 203, sung_lines=33, unsure=[]),
-        song(2, "A Few Unsure", 219, sung_lines=76, unsure=lines((157, 158), (159, 160.5), (178.5, 180), (187.5, 191), (192, 194), (211, 212))),
-        song(3, "One Short One", 188, sung_lines=40, unsure=lines((94, 94.4))),
-        song(4, "Chopped Up", 213, sung_lines=33, unsure=lines((15, 17.5), (18, 19), (19, 21), (27, 29), (48.5, 52), (52.5, 56), (56.5, 58.5), (59, 74), (74.5, 89), (89.5, 106), (124.5, 128), (128.5, 132), (132.5, 135), (135.5, 150), (165.5, 180), (181, 183))),
-        song(5, "Another Song's Words", 174, sung_lines=30, unsure=lines(*((i * 7, i * 7 + 3) for i in range(1, 22)))),
-        song(6, "Word Synced Already", 240, "lrclib word sync"),
-        song(7, "From Before", 196, lyric_words=200, matched=60),
+        song(1, "Every Line Heard", 203, verses, []),
+        song(2, "A Few Unsure", 199, verses, [8, 20, 21, 30]),
+        song(3, "Chopped Up", 213, verses, [0, 3, *range(9, 17), *range(27, 33)]),
+        song(4, "Another Song's Words", 194, verses, [k for k in range(34) if k % 7 not in (2, 3)]),
+        song(5, "Nothing Fits", 188, verses, range(34)),
+        song(6, "Word Synced Already", 240, verses, origin="lrclib word sync"),
+        song(7, "From Before", 196, verses),
     ])
     print('["Velvet Tide"]')
     sys.exit(0)

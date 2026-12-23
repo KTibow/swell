@@ -63,6 +63,7 @@ def parse_lrc(text, duration):
 
 
 def lyricsfile(artist, title, duration, lines):
+    # The Songs page reads the times off this layout: sungLines in src/lib/songIndex.js.
     ms = lambda t: int(round(t * 1000))
     y = ['version: "1.0"', "metadata:", f"  title: {json.dumps(title, ensure_ascii=False)}", f"  artist: {json.dumps(artist, ensure_ascii=False)}"]
     if duration:

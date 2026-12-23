@@ -7,8 +7,15 @@ import {buildSidecarLines, fitsTrack, sidecarLength} from './sidecarFormat.js';
 
 const SAMPLE_WEAK_KEPT = 5, SAMPLE_KEPT = 30;
 const ALBUM_MIN_SONGS = 3;
+// A song that's in line, whatever was made for it before.
+const UNFINISHED = ['preparing', 'queued', 'failed'];
 // How long a search that was just asked for gets to start before it counts as not having.
 export const ASKED_GRACE_MS = 15_000;
+
+// Where each line of prep's own word timing is sung, in seconds: its first word's start and its last one's end. Read off the text as prep.py writes it, since
+// parsing it takes 10 ms a song, and this is for every song there is.
+const sungLines = lyricsfile => String(lyricsfile ?? '').split('\n  - text: ').slice(1).filter(l => /^.*[\p{L}\p{N}]/u.test(l)).map(l =>
+    [...l.matchAll(/^ {8}(?:start|end)_ms: (\d+)$/gm)].map(m => m[1] / 1000)).filter(at => at.length).map(at => [at[0], at.at(-1)]);
 
 // What goes in a sidecar from the matcher's report. All the strong and possible ones, and enough weak ones to show that's all there was.
 export function keptHits(report) {
@@ -58,6 +65,7 @@ export function summarizeSidecar(doc, file) {
         lrclib: m.lrclib?.id ? {id: m.lrclib.id, artist: m.lrclib.artist, title: m.lrclib.title} : null,
         videos: m.youtube?.ids ?? [],
         origin: doc.made_by?.origin ?? null, source: doc.made_by?.source ?? null, ends: !!doc.made_by?.ends, sungLines: doc.made_by?.sung_lines ?? 0, unsure: doc.made_by?.unsure ?? null,
+        sung: doc.made_by?.unsure?.length ? sungLines(l.lyricsfile) : [],
         instrumental: l.instrumental === true,
         hasLyrics: typeof l.lyricsfile === 'string' || typeof l.lrc === 'string' || Array.isArray(l.lines),
         samples: doc.samples ?? null,
@@ -275,19 +283,23 @@ export function songLinks(song, _) {
 // claimed about it. When it's most of them, the song sings something else.
 const wrongWords = s => !!s.unsure && s.unsure.length * 2 > s.sungLines;
 
-// Where the timing may be off, for the strip. Lines less than this many seconds apart are one stretch.
+// Lines less than this many seconds apart are one stretch.
 const ONE_STRETCH_S = 2;
-export function unsureStretches(song) {
-    const s = song.sidecar, out = [];
-    if (!['line', 'plain'].includes(song.state) || !s?.unsure || wrongWords(s))
-        return out;
-    for (const [from, to] of s.unsure) {
+function stretches(lines) {
+    const out = [];
+    for (const [from, to] of lines) {
         if (out.length && from - out.at(-1)[1] < ONE_STRETCH_S)
             out.at(-1)[1] = Math.max(out.at(-1)[1], to);
         else
             out.push([from, to]);
     }
     return out;
+}
+
+// What the strip on a song's card shows, when there's a line prep wasn't sure of: where it's sung, and which of that may be off.
+export function songStrip(song) {
+    const s = song.sidecar;
+    return s?.unsure?.length && !UNFINISHED.includes(song.state) ? {sung: stretches(s.sung), unsure: stretches(s.unsure), wrong: wrongWords(s)} : null;
 }
 
 // A song's state, in two parts that never mix, so a chip can be read at a glance:
@@ -360,9 +372,9 @@ function partsDetail(song, _) {
 // One line of what's known about it: what may be wrong with its timing, what's still to come, or the reason it failed. Not a verdict.
 export function songDetail(song, _) {
     const s = song.sidecar;
-    if (s && !['preparing', 'queued', 'failed'].includes(song.state)) {
-        const made = wrongWords(s) ? _('Most of these lines weren\'t heard in the song, so they may be the wrong lyrics')
-            : unsureStretches(song).length ? _('Timing may be off where it\'s yellow')
+    if (s && !UNFINISHED.includes(song.state)) {
+        const made = wrongWords(s) ? _('Probably the wrong lyrics')
+            : s.unsure?.length ? _('Timing may be off where it\'s yellow')
             : !s.hasLyrics && !s.instrumental ? _('Prepared, with no lyrics') : song.state === 'prepared' ? _('No record of where these lyrics came from') : '';
         return [made, partsDetail(song, _)].filter(Boolean).join(' · ');
     }

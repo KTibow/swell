@@ -2,7 +2,7 @@
 // Worked out from files in a throwaway home, by the function the worker uses.
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
-import {buildSongIndex, clock, hitEvidence, keptHits, lrclibupUrl, sidecarLrc, sidecarOrigin, songChip, songDetail, songLinks, sortedHits, summarizeSidecar, unsureStretches, verdictWord} from '../src/lib/songIndex.js';
+import {buildSongIndex, clock, hitEvidence, keptHits, lrclibupUrl, sidecarLrc, sidecarOrigin, songChip, songDetail, songLinks, songStrip, sortedHits, summarizeSidecar, verdictWord} from '../src/lib/songIndex.js';
 import {buildReport, verdict} from '../src/lib/samples/report.js';
 import {sampleInfo} from '../src/lib/samples/search.js';
 import {lengthsToOffsets, loadMeta} from '../src/lib/samples/meta.js';
@@ -402,23 +402,27 @@ check('unasked: or when it\'s the battery', idle(await unasked({...searchingAt(n
 const unsearched = await unasked({listed: [], played: {a: {artist: 'acloudyskye', title: 'Dive', length: 200}}, ...searchingAt(nowS)});
 check('unasked: an artist nobody searches for', unsearched.word === 'Artist not on your list' && !unsearched.busy && !unsearched.waiting && !!unsearched.detail, JSON.stringify(unsearched));
 check('unasked: the most played are searched for too', spins(await unasked({listed: [], searched: ['acloudyskye'], played: {a: {artist: 'acloudyskye', title: 'Dive', length: 200}}, ...searchingAt(nowS)})));
-// What it says about its own timing, by which of a song's ten lines prep was unsure of.
-const timed = (unsure, state = 'line', made = {}) => {
-    const s = {state, working: null, sidecar: {...summarizeSidecar({match: {artist: 'a', title: 't', duration_s: 100}, made_by: {origin: 'lrclib line sync', sung_lines: 10, unsure, ...made}, lyrics: {lrc: 'x'}}, 'f')}};
-    return JSON.stringify([songChip(s, _).word, songChip(s, _).color, songDetail(s, _), unsureStretches(s)]);
-};
+// What it says about its own timing, by which of a song's ten lines prep was unsure of. They're 3 s each, one every 5 s.
 const linesAt = (...starts) => starts.map(t => [t, t + 3]);
-const timing = (name, got, ...want) => check(`timing: ${name}`, got === JSON.stringify(want), got);
-timing('every line heard', timed([]), '✅ Word synced here', 'line', '', []);
-timing('some not: where', timed(linesAt(10, 50)), 'Word synced here', 'line', 'Timing may be off where it\'s yellow', [[10, 13], [50, 53]]);
-timing('neighbours are one stretch', timed(linesAt(10, 14, 17, 30)), 'Word synced here', 'line', 'Timing may be off where it\'s yellow', [[10, 20], [30, 33]]);
-timing('and one line inside another', timed([[10, 20], [12, 14], [21, 23]]), 'Word synced here', 'line', 'Timing may be off where it\'s yellow', [[10, 23]]);
-timing('half of them is still that', timed(linesAt(10, 20, 30, 40, 50)), 'Word synced here', 'line', 'Timing may be off where it\'s yellow', linesAt(10, 20, 30, 40, 50));
-timing('over half: they may be another song\'s', timed(linesAt(10, 20, 30, 40, 50, 60)), 'Check lyrics', 'transcribed', 'Most of these lines weren\'t heard in the song, so they may be the wrong lyrics', []);
-timing('a file from before that: no claim', timed(undefined, 'line', {lyric_words: 100, matched: 20}), 'Word synced here', 'line', '', []);
-timing('lrclib\'s own word timing isn\'t judged', timed(undefined, 'word'), '✅ Word synced', 'word', '', []);
-timing('from plain lyrics: still worth publishing', timed(linesAt(10), 'plain'), 'Publish this timing', 'plain', 'Timing may be off where it\'s yellow', [[10, 13]]);
-timing('unless they\'re the wrong ones', timed(linesAt(1, 2, 3, 4, 5, 6), 'plain'), 'Check lyrics', 'transcribed', 'Most of these lines weren\'t heard in the song, so they may be the wrong lyrics', []);
+const tens = [10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+const lyricsfileOf = lines => `version: "1.0"\nlines:\n${lines.map(([a, b], i) => `  - text: "${i ? 'la' : '♪'} "\n    start_ms: ${a * 1000}\n    words:\n      - text: "${i ? 'la' : '♪'}"\n        start_ms: ${a * 1000}\n        end_ms: ${b * 1000}\n`).join('')}`;
+const timed = (unsure, state = 'line', made = {}, sung = linesAt(...tens)) => {
+    const s = {state, sidecar: summarizeSidecar({match: {artist: 'a', title: 't', duration_s: 100}, made_by: {origin: 'lrclib line sync', sung_lines: 10, unsure, ...made}, lyrics: {lyricsfile: lyricsfileOf([[1, 2], ...sung])}}, 'f')};
+    return {chip: [songChip(s, _).word, songChip(s, _).color, songDetail(s, _)], strip: songStrip(s)};
+};
+const same = (name, got, want) => check(`timing: ${name}`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+const mayBeOff = 'Timing may be off where it\'s yellow', unsaid = {chip: ['Word synced here', 'line', ''], strip: null};
+same('every line heard', timed([]), {chip: ['✅ Word synced here', 'line', ''], strip: null});
+same('some not: where', timed(linesAt(10, 50)), {chip: ['Word synced here', 'line', mayBeOff], strip: {sung: linesAt(...tens), unsure: linesAt(10, 50), wrong: false}});
+same('neighbours are one stretch', timed([[10, 13], [14, 17], [17, 20], [30, 33]], 'line', {}, [[10, 13], [14.5, 17], [19, 20]]).strip, {sung: [[10, 17], [19, 20]], unsure: [[10, 20], [30, 33]], wrong: false});
+same('and one line inside another', timed([[10, 20], [12, 14], [21, 23]]).strip.unsure, [[10, 23]]);
+same('half of them is still that', timed(linesAt(...tens.slice(5))).chip, ['Word synced here', 'line', mayBeOff]);
+same('over half: they may be another song\'s', timed(linesAt(...tens.slice(4))), {chip: ['Check lyrics', 'transcribed', 'Probably the wrong lyrics'], strip: {sung: linesAt(...tens), unsure: linesAt(...tens.slice(4)), wrong: true}});
+same('a file from before that: no claim', timed(undefined, 'line', {lyric_words: 100, matched: 20}), unsaid);
+same('lrclib\'s own word timing isn\'t judged', timed(undefined, 'word'), {chip: ['✅ Word synced', 'word', ''], strip: null});
+same('from plain lyrics: still worth publishing', timed(linesAt(10), 'plain').chip, ['Publish this timing', 'plain', mayBeOff]);
+same('unless they\'re the wrong ones', timed(linesAt(...tens.slice(4)), 'plain').chip, ['Check lyrics', 'transcribed', 'Probably the wrong lyrics']);
+same('nothing while it\'s being done again', timed(linesAt(10), 'preparing').strip, null);
 const links = Object.fromEntries(songLinks(song('Disphing', 'href - inertia'), _).map(l => [l.id, l]));
 check('its lrclib record', links.lrclib.uri === 'https://lrclib.net/api/get/7' && links.lrclib.label === 'lrclib record');
 check('the upload it came from', links.youtube.uri === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' && links.music.uri === 'https://music.youtube.com/watch?v=dQw4w9WgXcQ');

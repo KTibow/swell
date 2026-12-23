@@ -13,7 +13,7 @@ import {helperOutput} from './core/io.js';
 import {hasAsks, rememberAsk} from './core/prepWork.js';
 import {readSidecar} from './core/sidecar.js';
 import {SongIndexData, songIndexMark} from './core/songIndexData.js';
-import {ASKED_GRACE_MS, buildSongIndex, clock, hitEvidence, lrclibName, sidecarLrc, songChip, songDetail, songLinks, sortedHits, unsureStretches, verdictWord} from './lib/songIndex.js';
+import {ASKED_GRACE_MS, buildSongIndex, clock, hitEvidence, lrclibName, sidecarLrc, songChip, songDetail, songLinks, songStrip, sortedHits, verdictWord} from './lib/songIndex.js';
 
 const POLL_S = 5;
 // Publishing takes a minute or two, so a click is asked about soon after it and then every so often, while this page is open.
@@ -60,7 +60,8 @@ function css(dark) {
 .swell-verdict { padding: 0 6px; border-radius: 99px; font-size: 0.78em; box-shadow: inset 0 0 0 1px alpha(currentColor, 0.45); }
 .swell-verdict-STRONG { background-color: alpha(@window_fg_color, 0.85); color: @window_bg_color; font-weight: 600; box-shadow: none; }
 .swell-verdict-WEAK { opacity: 0.6; box-shadow: none; }
-.swell-strip { background-color: alpha(@window_fg_color, 0.17); color: ${dark ? '#f5c211' : '#e5a50a'}; border-radius: 3px; }
+.swell-strip { background-color: alpha(@window_fg_color, 0.1); color: ${dark ? '#f5c211' : '#efac00'}; border-radius: 3px; }
+.swell-strip-wrong { color: @red_2; }
 .swell-tab-count { font-size: 0.85em; }
 `;
 }
@@ -137,15 +138,20 @@ function splitPill(window, icon, label, uri, items) {
 
 const pillRow = () => new Adw.WrapBox({child_spacing: 5, line_spacing: 5, margin_top: 3});
 
-// The length of the song, with some stretches of it in yellow. Even a short one is wide enough to see.
-function strip(stretches, length) {
-    const area = new Gtk.DrawingArea({content_height: 6, margin_top: 4, css_classes: ['swell-strip'], overflow: Gtk.Overflow.HIDDEN, accessible_role: Gtk.AccessibleRole.IMG});
-    area.update_property([Gtk.AccessibleProperty.LABEL], [_('Timing may be off at %s').replace('%s', stretches.map(s => s.map(clock).join('–')).join(', '))]);
+// The length of the song: bare where nobody sings, faintly tinted where the lines were heard, and yellow or red where they may be off. Even a short one of
+// those is wide enough to see.
+function strip({sung, unsure, wrong}, length) {
+    const area = new Gtk.DrawingArea({content_height: 6, margin_top: 4, css_classes: ['swell-strip', ...(wrong ? ['swell-strip-wrong'] : [])], overflow: Gtk.Overflow.HIDDEN, accessible_role: Gtk.AccessibleRole.IMG});
+    area.update_property([Gtk.AccessibleProperty.LABEL], [_('Timing may be off at %s').replace('%s', unsure.map(s => s.map(clock).join('–')).join(', '))]);
     area.set_draw_func((a, cr, width, height) => {
-        Gdk.cairo_set_source_rgba(cr, a.get_color());
-        for (const [from, to] of stretches)
-            cr.rectangle(Math.min(from / length * width, width - 4), 0, Math.max((to - from) / length * width, 4), height);
-        cr.fill();
+        const quiet = a.get_parent().get_color();
+        quiet.alpha = Adw.StyleManager.get_default().dark ? 0.2 : 0.1;
+        for (const [stretches, color, least] of [[sung, quiet, 0], [unsure, a.get_color(), 4]]) {
+            Gdk.cairo_set_source_rgba(cr, color);
+            for (const [from, to] of stretches)
+                cr.rectangle(Math.min(from / length * width, width - least), 0, Math.max((to - from) / length * width, least), height);
+            cr.fill();
+        }
         cr.$dispose();
     });
     return area;
@@ -414,9 +420,9 @@ export class SongIndexPage {
         top.append(new Gtk.Label({label: state.word, css_classes: ['swell-chip', `swell-chip-${state.color}`, ...(state.solid ? [] : ['swell-chip-outline'])], valign: Gtk.Align.CENTER, ...(song.sidecar ? {tooltip_text: _('Prepared here')} : {})}));
         box.append(top);
 
-        const unsure = unsureStretches(song);
-        if (unsure.length && song.sidecar.duration)
-            box.append(strip(unsure, song.sidecar.duration));
+        const timing = songStrip(song);
+        if (timing && song.sidecar.duration)
+            box.append(strip(timing, song.sidecar.duration));
         const detail = songDetail(song, _);
         if (detail)
             box.append(dim(detail, {selectable: !!song.failed || song.state === 'noaudio'}));

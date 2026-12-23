@@ -378,14 +378,15 @@ from you:
 | Chip | Meaning |
 |---|---|
 | No lyrics found | lrclib doesn't have it. You could add it |
-| Check lyrics | Over half of the lyrics' lines weren't heard in the song, so they may be another song's |
+| Check lyrics | Over half of the lyrics' lines weren't heard in the song, so they're probably another song's |
 | Check this | There's no record of where its lyrics came from |
 | Publish this timing | Swell timed the words, and lrclib only had them without timing |
 | Failed | It couldn't be prepared, and the card says why |
 
 A finished song says **✅ Word synced**, **✅ Word synced here** (timed on your computer) or **✅ Instrumental**. **Word synced
-here** without the ✅ comes with a strip as long as the song, which is yellow where the timing may be off. A song timed before
-Swell kept track of that has neither.
+here** without the ✅ comes with a strip as long as the song: yellow where the timing may be off, faintly tinted where the
+lines were heard, and bare where nobody sings. With **Check lyrics**, those lines are red. A song timed before Swell kept track
+of that has no ✅ and no strip.
 
 Each song links to its **lrclib** record, **YouTube**, **YouTube Music** and **Genius**. **Publish on lrclibup** opens a site
 for adding lyrics to lrclib, with the song's details filled in, and **Copy LRC** copies a prepared song's timed lines to
