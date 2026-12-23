@@ -291,10 +291,11 @@ class _Voice:
         self.ahead = _slide(self.db, 0, HUSH - 1, -99.0, np.max)            # the loudest of what comes next
 
     def end(self, t, level, sung, by):
-        """When a word that started at t is over. level: how loud it is. sung: 10 ms steps into the song that it still lasts at. by: the next word."""
+        """When a word that started at t is over. level: how loud it is. sung: 10 ms steps into the song that it still lasts at. by: the next word.
+        It lasts a frame at the least, or until the next word."""
         by = min(by, t + LONGEST * DT)
         over = np.flatnonzero(self.ahead[sung:max(sung, int(by * 100))] <= level - DROP)
-        return float(max(t, min((sung + over[0]) / 100, by) if len(over) else by))
+        return float(max(min(t + FRAME, by), min((sung + over[0]) / 100, by) if len(over) else by))
 
 
 def _ends(words, end, voice):

@@ -323,14 +323,14 @@ others are the fairer test. People tap a little late or early all song long, so 
 
 | | Within 0.1 s | Within 0.3 s | Within 0.5 s | Median error |
 |---|---|---|---|---|
-| **Five songs it wasn't tuned on, 661 words** | | | | |
-| From line-timed lyrics (usual) | 64% | 82% | 88% | 0.06 s |
-| From plain lyrics | 61% | 77% | 82% | 0.07 s |
-| Spreading words evenly over each line | 15% | 39% | 57% | 0.42 s |
-| **All fifteen songs, 2,765 words** | | | | |
-| From line-timed lyrics (usual) | 75% | 92% | 95% | 0.05 s |
+| **Five songs it wasn't tuned on, 627 words** | | | | |
+| From line-timed lyrics (usual) | 61% | 81% | 86% | 0.07 s |
+| From plain lyrics | 60% | 75% | 81% | 0.08 s |
+| Spreading words evenly over each line | 20% | 45% | 58% | 0.36 s |
+| **All fifteen songs, 3,065 words** | | | | |
+| From line-timed lyrics (usual) | 75% | 93% | 95% | 0.05 s |
 | From plain lyrics | 73% | 90% | 92% | 0.05 s |
-| Spreading words evenly over each line | 14% | 41% | 61% | 0.38 s |
+| Spreading words evenly over each line | 16% | 44% | 63% | 0.36 s |
 
 A word ends when the separated voice has dropped 10 dB below that word's own level for 0.2 s, or when the next word starts, or
 after 4 s. Before a pause, that's usually 0.08 s early inside a line and 0.15 s early at the end of one, against ends marked by

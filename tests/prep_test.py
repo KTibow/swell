@@ -70,6 +70,7 @@ scores[18:25, 1] = -1
 ls, st = timed_by(force.force_lines, scores, db, *mumbled)
 eq("a line doesn't take the next one's words", (near(at(ls[0]), [1.04, 1.44]), near(at(ls[1]), [3.04, 3.28])), (True, True))
 eq("no word is over as it starts", min(w["end"] - w["t"] for l in ls for w in l["words"]) > 0.05, True)
+eq("not even if the voice stops right there", force._Voice(np.where(np.arange(900) < 98, -20.0, -90.0)).end(1.0, -20, 100, 3.0) > 1.05, True)
 over = [{"text": "a b", "t": 1.0, "end": 2.7}, {"text": "a", "t": 2.7, "end": 5.0}]
 ls, st = timed_by(force.force_lines, *song(9, [(0, 1.04, 1.44), (0, 2.4, 3.04), (1, 2.4, 3.04)], [(0, 1.04), (3.1, 9)]), *over)
 eq("two voices can still sing over each other", (near(at(ls[0]), [1.04, 2.4]), near(at(ls[1]), [2.4])), (True, True))
