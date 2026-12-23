@@ -32,6 +32,7 @@ PER = dict(syllables=0.299, letters=0.446, last_but_one=0.106, comma=0.452, pace
 
 AGREE = 0.33                                # of the lines, before an offset is believed
 CLIP, MATCH = (-5, 12), 5.0                  # a line matches when its words, each label at its best frame, score this on average
+UNSURE = 2.7                                # a line that scores less is likelier noticeably off than not: fitted on 373 lines of eleven hand-timed songs
 DROP, HUSH = 10.0, 20                       # a word is over when the voice is this many dB below the word's own level for this many 10 ms
 BETTER = 2.0                                # how much more a label must score, on average, for our time to replace a file's own
 PLAIN = 0.3                                 # of the words must match for lyrics without times to be placed at all
@@ -339,7 +340,7 @@ def better(scores, labels, theirs, ours):
 
 def _lay(scores, db, texts, labels, stamps):
     """texts, labels: per line, per word. stamps: per line, its start and the next one's, in the audio's clock.
-    -> per line, its words, and how many words of the song match"""
+    -> per line, its words, and how well they're heard: their average score, or None with nothing to sing"""
     per = [(b[0] - a[0]) / max(1, len(ws)) for a, b, ws in zip(stamps, stamps[1:], texts)]
     per = max(PER_WORD, float(np.median(per))) if per else PER_WORD
     singing, voice = _singing(db), _Voice(db)
@@ -347,7 +348,7 @@ def _lay(scores, db, texts, labels, stamps):
     lines = [_Line(scores, singing, [ws[k] for k in ks], [ls[k] for k in ks], t, end, min(end, t + MAX_LINE, t + 2 + per * len(ws)))
              for ws, ls, ks, (t, end) in zip(texts, labels, sung, stamps)]
     _place(lines)
-    out, matched = [], 0
+    out, heard = [], []
     for l, ws, ls, ks, (t, end) in zip(lines, texts, labels, sung, stamps):
         done = [dict(text=w, t=None, end=None, placed=True) for w in ws]
         if l.ok:
@@ -357,7 +358,7 @@ def _lay(scores, db, texts, labels, stamps):
                 x = scores[f:max(int(round(b / FRAME)), f + 1), ls[k]]
                 fit.append(x.max(0).mean())
                 done[k].update(t=float(a), last=(f + int(x[:, -1].argmax())) * FRAME, until=float(b), placed=False)
-            matched += len(ks) * bool(np.mean(np.clip(fit, *CLIP)) > MATCH)
+        heard.append(float(np.mean(np.clip(fit, *CLIP))) if l.ok else CLIP[0] if ks else None)
         _fill(done, t, end)
         out.append(done)
     after = len(db) / 100
@@ -365,7 +366,7 @@ def _lay(scores, db, texts, labels, stamps):
         t = done[-1]["t"]
         _ends(done, after if after > t else t + LONGEST * DT, voice)        # else it's another voice's line, on top of this one
         after = done[0]["t"]
-    return out, matched
+    return out, heard
 
 
 def force_lines(scores, labels, db, lines):
@@ -374,8 +375,8 @@ def force_lines(scores, labels, db, lines):
     lines were moved for that. placed: the word had nothing to sing, or its line no room."""
     off = _offset(_starts(scores, labels), lines)
     stamps = [(max(0.0, l["t"] + off), max(0.0, (l.get("end") or l["t"] + MAX_LINE) + off)) for l in lines]
-    out, matched = _lay(scores, db, [l["words"] for l in lines], labels, stamps)
-    return [dict(l, words=ws, t=t, end=end) for l, ws, (t, end) in zip(lines, out, stamps)], _stats(out, matched, offset=round(off, 3))
+    out, heard = _lay(scores, db, [l["words"] for l in lines], labels, stamps)
+    return [dict(l, words=ws, t=t, end=end) for l, ws, (t, end) in zip(lines, out, stamps)], _stats(out, heard, offset=round(off, 3))
 
 
 def force_plain(scores, labels, db, lines):
@@ -384,14 +385,14 @@ def force_plain(scores, labels, db, lines):
     starts = _starts(scores, labels)
     known = [i for i, a in enumerate(starts) if a is not None]
     if not known:
-        return None, _stats([[None] * len(l["words"]) for l in lines], 0)
+        return None, _stats([[None] * len(l["words"]) for l in lines], [])
     length = min(len(scores) * FRAME, len(db) / 100)
     # A line with nothing to sing goes between its neighbours.
     starts = np.interp(np.arange(len(starts)), known, [starts[i] for i in known])
     stamps = [(float(a), float(b)) for a, b in zip(starts, np.append(starts[1:], min(length, starts[-1] + MAX_LINE)))]
-    out, matched = _lay(scores, db, [l["words"] for l in lines], labels, stamps)
-    stats = _stats(out, matched)
-    if matched < PLAIN * stats["lyric_words"]:
+    out, heard = _lay(scores, db, [l["words"] for l in lines], labels, stamps)
+    stats = _stats(out, heard)
+    if stats["matched"] < PLAIN * stats["lyric_words"]:
         return None, stats
     timed, end = [], max(stamps[-1][1], out[-1][-1]["end"] if out[-1] else 0.0)
     for l, ws, (t, _) in reversed(list(zip(lines, out, stamps))):
@@ -401,5 +402,8 @@ def force_plain(scores, labels, db, lines):
     return timed[::-1], stats
 
 
-def _stats(out, matched, **more):
-    return dict(lyric_words=sum(map(len, out)), matched=matched, placed=sum(w["placed"] for ws in out for w in ws if w), **more)
+def _stats(out, heard, **more):
+    sung = [(ws, x) for ws, x in zip(out, heard) if x is not None]
+    return dict(lyric_words=sum(map(len, out)), matched=sum(not w["placed"] for ws, x in sung if x > MATCH for w in ws),
+                sung_lines=len(sung), unsure=[[round(ws[0]["t"], 2), round(ws[-1]["end"], 2)] for ws, x in sung if x < UNSURE],
+                placed=sum(w["placed"] for ws in out for w in ws if w), **more)

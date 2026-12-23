@@ -1,5 +1,5 @@
 #!/bin/bash
-# The song index in the real preferences window: dev/rig.sh -- dev/scn-songs.sh OUT_DIR [real|long|empty] [dark]
+# The song index in the real preferences window: dev/rig.sh -- dev/scn-songs.sh OUT_DIR [real|long|empty|timing] [dark]
 . "$REPO/dev/scene.sh"
 OUT=$1; mkdir -p "$OUT"; MODE=${2:-real}; SCHEME=${3:-}
 rm -rf "$XDG_DATA_HOME/swell" "$XDG_CACHE_HOME/swell"

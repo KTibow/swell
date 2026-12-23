@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A real-shaped library for looking at the song index: sidecars, artist walks, what was asked for and failures. Prints the artist list as JSON.
-Usage: song-index-fixture.py DATA_ROOT CACHE_ROOT [real|long|empty]"""
+Usage: song-index-fixture.py DATA_ROOT CACHE_ROOT [real|long|empty|timing]"""
 import base64, hashlib, json, os, random, subprocess, sys, unicodedata, re
 data, cache = sys.argv[1], sys.argv[2]
 mode = sys.argv[3] if len(sys.argv) > 3 else "real"
@@ -88,6 +88,24 @@ if mode == "long":
     print(json.dumps(names))
     sys.exit(0)
 
+if mode == "timing":
+    # What a card says about how its own words were timed.
+    def song(i, t, d, origin="lrclib line sync + forced alignment", **stats):
+        sidecar("Velvet Tide", t, d, origin, "Low Water", 100 + i, stats, {"index": "x", "seconds": 1, "voiced": 0.5, "hits": []}, "aaaaaaaaaaa")
+        return L(100 + i, "Velvet Tide", "Low Water", t, d, word="word" in origin)
+    lines = lambda *spans: [list(s) for s in spans]
+    walk("Velvet Tide", [
+        song(1, "Every Line Heard", 203, sung_lines=33, unsure=[]),
+        song(2, "A Few Unsure", 219, sung_lines=76, unsure=lines((157, 158), (159, 160.5), (178.5, 180), (187.5, 191), (192, 194), (211, 212))),
+        song(3, "One Short One", 188, sung_lines=40, unsure=lines((94, 94.4))),
+        song(4, "Chopped Up", 213, sung_lines=33, unsure=lines((15, 17.5), (18, 19), (19, 21), (27, 29), (48.5, 52), (52.5, 56), (56.5, 58.5), (59, 74), (74.5, 89), (89.5, 106), (124.5, 128), (128.5, 132), (132.5, 135), (135.5, 150), (165.5, 180), (181, 183))),
+        song(5, "Another Song's Words", 174, sung_lines=30, unsure=lines(*((i * 7, i * 7 + 3) for i in range(1, 22)))),
+        song(6, "Word Synced Already", 240, "lrclib word sync"),
+        song(7, "From Before", 196, lyric_words=200, matched=60),
+    ])
+    print('["Velvet Tide"]')
+    sys.exit(0)
+
 strong = {"index": "0b92fe4ba7631128", "seconds": 183, "voiced": 0.41, "hits": [
     hit("female_everything_chorus_wet_128_Am.wav", "Modern Pop Vocals", "STRONG", 7.42, "diva-samples", "modern-pop-vocals", [[15.2, 43.9], [102.1, 117.4]], 4, 0.97, 3, ["female_everything_verse_dry_128_Am.wav"]),
     hit("female_everything_verse_dry_128_Am.wav", "Modern Pop Vocals", "STRONG", 5.1, "diva-samples", "modern-pop-vocals", [[44.0, 59.2]], 4, 0.97, 1),
@@ -101,10 +119,10 @@ weak_only = {"index": "0b92fe4ba7631128", "seconds": 171, "voiced": 0.33, "hits"
 none = {"index": "0b92fe4ba7631128", "seconds": 150, "voiced": 0.5, "hits": []}
 
 D = "Disphing"
-sidecar(D, "href - inertia", 217, "lrclib line sync + alignment", "href", 3396226, {"lyric_words": 312, "matched": 289, "heard": 340}, strong, "dQw4w9WgXcQ")
-sidecar(D, "href - incentive", 217, "lrclib line sync + alignment", "href", 3396227, {"lyric_words": 280, "matched": 96, "heard": 410}, weak_only, "aaaaaaaaaaa")
+sidecar(D, "href - inertia", 217, "lrclib line sync + alignment", "href", 3396226, {"sung_lines": 40, "unsure": []}, strong, "dQw4w9WgXcQ")
+sidecar(D, "href - incentive", 217, "lrclib line sync + alignment", "href", 3396227, {"sung_lines": 40, "unsure": []}, weak_only, "aaaaaaaaaaa")
 sidecar(D, "href - inadequate", 190, "lrclib word sync", "href", 3396228, {}, none, "bbbbbbbbbbb")
-sidecar(D, "100% (feat. Tanger)", 201, "lrclib plain lyrics + alignment", "Pluck", 3396230, {"lyric_words": 190, "matched": 140, "heard": 205}, None, "ccccccccccc")
+sidecar(D, "100% (feat. Tanger)", 201, "lrclib plain lyrics + alignment", "Pluck", 3396230, {"sung_lines": 40, "unsure": []}, None, "ccccccccccc")
 sidecar(D, "voicemail interlude", 64, "transcribed: no lyrics on lrclib", None, None, {"heard": 41}, none, "ddddddddddd")  # an old transcript, which reads as no lyrics
 sidecar(D, "dust", 188, None, None, None, {}, None, None)
 sidecar(D, "drift (instrumental)", 240, None, "Pluck", 3396231, {}, none, "eeeeeeeeeee", inst=True)
@@ -121,11 +139,11 @@ Q.append({"artist": D, "title": "pick", "duration": 160})
 F.append({"artist": D, "title": "strum", "duration": 222, "group": D, "reason": "no matching audio", "detail": "", "at": 1793000000, "record": {"id": 3396238, "albumName": "Pluck"}})
 F.append({"artist": D, "title": "href - iterate", "duration": 233, "group": D, "reason": "the worker stopped during this song, possibly out of memory", "detail": "", "at": 1793000000, "record": {"id": 3396233, "albumName": "href"}})
 T2 = "Tanger"
-sidecar(T2, "forever.", 136, "lrclib line sync + alignment", "Release", 4100001, {"lyric_words": 88, "matched": 84, "heard": 90}, strong, "fffffffffff")
+sidecar(T2, "forever.", 136, "lrclib line sync + alignment", "Release", 4100001, {"sung_lines": 40, "unsure": []}, strong, "fffffffffff")
 walk(T2, [L(4100001, T2, "Release", "forever.", 136), L(4100002, T2, "Release", "BAD NUMBER!", 180, word=True), L(4100003, T2, "Release", "seven", 144)], done=False)
 walk("Nobody Yet", [])
 # Only ever played: no walk, no list.
-sidecar("Sia Marrow", "Glass Elevator Going Down Very Slowly (Extended Rehearsal Take With A Long Name)", 412, "lrclib line sync + alignment", "Rehearsals", 5100001, {"lyric_words": 501, "matched": 455, "heard": 520}, None, "ggggggggggg")
+sidecar("Sia Marrow", "Glass Elevator Going Down Very Slowly (Extended Rehearsal Take With A Long Name)", 412, "lrclib line sync + alignment", "Rehearsals", 5100001, {"sung_lines": 40, "unsure": []}, None, "ggggggggggg")
 save("played-songs.json", {"Mira Ost\nHarbour": {"artist": "Mira Ost", "title": "Harbour", "album": "Tidal", "length": 201, "video": "hhhhhhhhhhh"}})
 save("plays.json", {"Mira Ost": 3, "Disphing": 41})
 save("requests.json", Q)

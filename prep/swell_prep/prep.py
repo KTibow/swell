@@ -450,7 +450,7 @@ def _write_sidecar(path, doc, only=None):
     """The song's identity in tracks/, and a file for each stage in its own folder, so one can be measured or cleared across every song. Every stage gets a file
     that says what happened, because a missing one means something went wrong. only: just these stages, of a song that's already there. Docs: SIDECAR.md."""
     made_by = dict(doc.get("made_by", {}))
-    timing = {k: made_by.pop(k) for k in ("origin", "source", "ends", "lyric_words", "matched", "heard") if k in made_by}
+    timing = {k: made_by.pop(k) for k in ("origin", "source", "ends", "lyric_words", "matched", "sung_lines", "unsure", "heard") if k in made_by}
     words = {"state": "done", "lyrics": doc["lyrics"], "made_by": timing} if "lyrics" in doc else {"state": "none", "reason": "no words timed" if timing else "no lyrics to time"}
     analysis = {"state": "done", "analysis": doc.get("analysis")}
     found = {"state": "done", "samples": doc["samples"]} if "samples" in doc else {"state": "none", "reason": "no sample index, or it failed"}

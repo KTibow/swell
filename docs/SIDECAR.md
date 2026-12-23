@@ -61,7 +61,7 @@ The length check above is what keeps a different cut of the song from picking up
     "title": "Diffuse",
     "duration_s": 226.9                 // recommended; omit to accept any length
   },
-  "made_by": {"separator": "HTD_11k", "asr": "cohere", "origin": "lrclib line sync + forced alignment", "source": "9f86d081884c7d65", "lyric_words": 300, "matched": 280, "placed": 4, "offset": 0.0},   // what the song index shows
+  "made_by": {"separator": "HTD_11k", "asr": "cohere", "origin": "lrclib line sync + forced alignment", "source": "9f86d081884c7d65", "lyric_words": 300, "matched": 280, "sung_lines": 40, "unsure": [[156.9, 158.2]], "placed": 4, "offset": 0.0},   // what the song index shows
 
   // Optional. Absent: lyrics come from lrclib as usual, the analysis below still applies.
   "lyrics": {
@@ -117,6 +117,8 @@ Word tokens keep their own trailing whitespace, as Lyricsfile specifies:
 ```sh
 gjs -m tools/sidecar.js make --artist "acloudyskye" --title "Diffuse" --duration 226.9 --lyricsfile song.synced.yaml
 ```
+
+`made_by.unsure` has the `[start, end]` of each line that was hardly heard where our timing put it, in seconds, and `made_by.sung_lines` says how many lines there were to hear. The song index draws the first as yellow, unless it's over half of them: then the lyrics are probably another song's. Lyrics timed before these were kept have neither, which says nothing about their timing.
 
 A sidecar's lyrics can change after it's made. When lrclib has the song with word timing done by hand, that replaces our own timing in place, `made_by.origin` becomes `lrclib word sync`, and the background and samples stay. If it's by one of your artists, prep adds the words' ends later. A prepared song that plays shows its own timing at once and then asks lrclib in the background, at most once a day per song (a remembered miss stands for its 3 days), and swaps hand timing in as soon as it finds it.
 

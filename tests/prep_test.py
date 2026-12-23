@@ -49,6 +49,7 @@ eq("words are where they're heard", [near(at(l), w) for l, w in zip(ls, ([1.04, 
 eq("words keep their spacing", "".join(w["text"] for w in ls[1]["words"]), "a  b")
 eq("a word ends where the next starts", ls[0]["words"][0]["end"], ls[0]["words"][1]["t"])
 eq("every word heard", (st["lyric_words"], st["matched"], st["placed"]), (4, 4, 0))
+eq("and no line is unsure", (st["sung_lines"], st["unsure"]), (2, []))
 ls, st = timed_by(force.force_lines, *heard, *[dict(l, t=l["t"] - 0.5, end=l["end"] - 0.5) for l in two])
 eq("a lyric that's early all along is moved to the audio's times", (near([st["offset"]], [0.5]), near([l["t"] for l in ls], [1.0, 5.0]), near(at(ls[1]), [5.04, 5.44])), (True, True, True))
 ls, st = timed_by(force.force_lines, *heard, *[dict(l, t=l["t"] + 1.5, end=l["end"] + 1.5) for l in [{"text": "", "t": -0.6, "end": 1.0}, *two]])
@@ -57,8 +58,15 @@ ls, st = timed_by(force.force_lines, *heard, {"text": "a x b", "t": 1.0, "end": 
 eq("a word without labels sits between its neighbours, marked", ([w["placed"] for w in ls[0]["words"]], at(ls[0]) == sorted(at(ls[0]))), ([False, True, False], True))
 ls, st = timed_by(force.force_lines, *heard, {"text": "x y z", "t": 1.0, "end": 5.0})
 eq("a line without any gets times, and isn't matched", (at(ls[0]) == sorted(at(ls[0])), st["matched"], st["placed"]), (True, 0, 3))
+eq("with nothing to sing, it's no line to be unsure of", (st["sung_lines"], st["unsure"]), (0, []))
 ls, st = timed_by(force.force_lines, *song(9, [], [(0, 9)]), *two)
 eq("neither is a lyric nobody sings", (all(w["t"] is not None for l in ls for w in l["words"]), st["matched"]), (True, 0))
+spans = lambda ls: [[round(l["words"][0]["t"], 2), round(l["words"][-1]["end"], 2)] for l in ls]
+eq("and all of its lines are unsure, from their first word to the end of the last", (st["sung_lines"], st["unsure"]), (2, spans(ls)))
+ls, st = timed_by(force.force_lines, *song(9, said[:2], [(0, 1.04), (2, 5.04), (6, 9)]), *two)
+eq("only the line that isn't heard is", (st["sung_lines"], st["unsure"]), (2, spans(ls[1:])))
+ls, st = timed_by(force.force_lines, *heard, *two, {"text": "a", "t": 20.0, "end": 21.0})
+eq("so is one that comes after the song", (st["sung_lines"], st["unsure"]), (3, spans(ls[2:])))
 # The model says "b" twice as clearly in a stretch where nobody sings: the voice decides.
 scores, db = song(9, [(0, 1.04, 1.44), (1, 1.6, 2.0), (1, 3.6, 4.0)], [(0, 1.04), (2, 9)])
 ls, st = timed_by(force.force_lines, scores, db, {"text": "a b", "t": 1.0, "end": 5.0})
@@ -208,13 +216,13 @@ eq("only samples changes", (stage["samples"]["hits"], held["analysis"]), ([{"nam
 eq("the result says how many", r["hits"], 1)
 
 # Each stage in its own folder, so one can be measured or cleared across every song
-whole = {"version": 1, "match": {"artist": "a"}, "made_by": {"separator": "s", "origin": "o", "matched": 3}, "lyrics": {"lrc": "x"},
+whole = {"version": 1, "match": {"artist": "a"}, "made_by": {"separator": "s", "origin": "o", "matched": 3, "sung_lines": 2, "unsure": [[1.0, 2.5]]}, "lyrics": {"lrc": "x"},
          "analysis": {"tracks": 1}, "beats": {"state": "done", "rhythm": {"beats": [1]}}, "samples": {"hits": []}}
 split = os.path.join(os.path.dirname(path), "split.json")
 prep_mod._write_sidecar(split, whole)
 read = lambda stage: json.load(open(prep_mod.stage_path(stage, split)))
 eq("song file: identity only", json.load(open(split)), {"version": 1, "match": {"artist": "a"}, "made_by": {"separator": "s"}})
-eq("words stage", read("words"), {"state": "done", "lyrics": {"lrc": "x"}, "made_by": {"origin": "o", "matched": 3}})
+eq("words stage", read("words"), {"state": "done", "lyrics": {"lrc": "x"}, "made_by": {"origin": "o", "matched": 3, "sung_lines": 2, "unsure": [[1.0, 2.5]]}})
 folders = re.search(r"STAGE_FOLDERS = (\{.*?\})", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "core", "io.js")).read()).group(1)
 eq("the extension looks in the same folders", json.loads(re.sub(r"(\w+):", r'"\1":', folders.replace("'", '"'))), prep_mod.STAGES)
 eq("analysis stage", read("analysis"), {"state": "done", "analysis": {"tracks": 1}})

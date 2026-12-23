@@ -231,7 +231,7 @@ async function oldFiles() {
     check('old files: an index entry with no names still answers', (await store.find(listen('Saved', 'Older')))?.id === 400 && await chip('Older', 'Saved') === 'Line synced on lrclib');
     check('old files: "not found" isn\'t kept as a fact', await chip('Older', 'Missed') === 'Search stopped', await chip('Older', 'Missed'));
     check('old files: a finished walk\'s songs are all there', await chip('Older', 'Uncatalogued') === 'Line synced on lrclib');
-    check('old files: a prepared song stays prepared', await chip('Older', 'Prepared') === '✅ Word synced here');
+    check('old files: a prepared song stays prepared', await chip('Older', 'Prepared') === 'Word synced here');
     const {list} = await allSongs({artists: ['Older'], store});
     check('old files: and isn\'t prepared again', list.map(s => s.title).sort().join() === 'Missed,Saved,Uncatalogued', list.map(s => s.title).join());
 

@@ -57,7 +57,7 @@ export function summarizeSidecar(doc, file) {
         album: m.lrclib?.album ?? m.youtube?.album ?? null,
         lrclib: m.lrclib?.id ? {id: m.lrclib.id, artist: m.lrclib.artist, title: m.lrclib.title} : null,
         videos: m.youtube?.ids ?? [],
-        origin: doc.made_by?.origin ?? null, source: doc.made_by?.source ?? null, ends: !!doc.made_by?.ends, lyricWords: doc.made_by?.lyric_words ?? null, matched: doc.made_by?.matched ?? null,
+        origin: doc.made_by?.origin ?? null, source: doc.made_by?.source ?? null, ends: !!doc.made_by?.ends, sungLines: doc.made_by?.sung_lines ?? 0, unsure: doc.made_by?.unsure ?? null,
         instrumental: l.instrumental === true,
         hasLyrics: typeof l.lyricsfile === 'string' || typeof l.lrc === 'string' || Array.isArray(l.lines),
         samples: doc.samples ?? null,
@@ -271,6 +271,25 @@ export function songLinks(song, _) {
     ];
 }
 
+// Prep marks the lines it could hardly hear, as unsure: [start, end] each, in seconds of the song. A file from before that has none, and nothing is
+// claimed about it. When it's most of them, the song sings something else.
+const wrongWords = s => !!s.unsure && s.unsure.length * 2 > s.sungLines;
+
+// Where the timing may be off, for the strip. Lines less than this many seconds apart are one stretch.
+const ONE_STRETCH_S = 2;
+export function unsureStretches(song) {
+    const s = song.sidecar, out = [];
+    if (!['line', 'plain'].includes(song.state) || !s?.unsure || wrongWords(s))
+        return out;
+    for (const [from, to] of s.unsure) {
+        if (out.length && from - out.at(-1)[1] < ONE_STRETCH_S)
+            out.at(-1)[1] = Math.max(out.at(-1)[1], to);
+        else
+            out.push([from, to]);
+    }
+    return out;
+}
+
 // A song's state, in two parts that never mix, so a chip can be read at a glance:
 //
 //   hue    what lyrics exist: word (green, word sync on lrclib), line (blue, line sync on lrclib), plain (pink, words with no timing),
@@ -291,9 +310,11 @@ export function songChip(song, _) {
     case 'word':
         return s ? chip(_('✅ Word synced'), 'word') : chip(_('Word synced on lrclib'), 'word');
     case 'line':
-        return s.lyricWords && (s.matched ?? 0) * 2 < s.lyricWords ? chip(_('Check this'), 'transcribed') : chip(_('✅ Word synced here'), 'line');
+        if (wrongWords(s))
+            return chip(_('Check lyrics'), 'transcribed');
+        return chip(s.unsure?.length === 0 ? _('✅ Word synced here') : _('Word synced here'), 'line');
     case 'plain':
-        return chip(_('Publish this timing'), 'plain', {act: true});
+        return wrongWords(s) ? chip(_('Check lyrics'), 'transcribed') : chip(_('Publish this timing'), 'plain', {act: true});
     case 'prepared':
         return chip(_('Check this'), 'transcribed');
     case 'instrumental':
@@ -336,11 +357,12 @@ function partsDetail(song, _) {
     return [`${turnWord(song, _)}: ${parts}`, aheadOf(song, _)].filter(Boolean).join(' · ');
 }
 
-// One line of what's known about it: the numbers from alignment, what's still to come, or the reason it failed. Not a verdict.
+// One line of what's known about it: what may be wrong with its timing, what's still to come, or the reason it failed. Not a verdict.
 export function songDetail(song, _) {
     const s = song.sidecar;
     if (s && !['preparing', 'queued', 'failed'].includes(song.state)) {
-        const made = s.lyricWords ? fill(_('Lyrics match: %s of %s words'), s.matched ?? 0, s.lyricWords)
+        const made = wrongWords(s) ? _('Most of these lines weren\'t heard in the song, so they may be the wrong lyrics')
+            : unsureStretches(song).length ? _('Timing may be off where it\'s yellow')
             : !s.hasLyrics && !s.instrumental ? _('Prepared, with no lyrics') : song.state === 'prepared' ? _('No record of where these lyrics came from') : '';
         return [made, partsDetail(song, _)].filter(Boolean).join(' · ');
     }

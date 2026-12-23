@@ -118,7 +118,7 @@ msgstr ""
 msgid "The search for songs"
 msgstr ""
 
-#: lib/prepPlan.js:195 lib/songIndex.js:304
+#: lib/prepPlan.js:195 lib/songIndex.js:325
 msgid "Preparing"
 msgstr ""
 
@@ -234,7 +234,7 @@ msgstr ""
 msgid "Paused on battery: %s songs to prepare"
 msgstr ""
 
-#: lib/prepPlan.js:278 lib/songIndex.js:320
+#: lib/prepPlan.js:278 lib/songIndex.js:341
 msgid "Paused on battery"
 msgstr ""
 
@@ -318,171 +318,183 @@ msgstr ""
 msgid "Genius"
 msgstr ""
 
-#: lib/songIndex.js:292
+#: lib/songIndex.js:311
 msgid "✅ Word synced"
 msgstr ""
 
-#: lib/songIndex.js:292 lib/songIndex.js:354
+#: lib/songIndex.js:311 lib/songIndex.js:376
 msgid "Word synced on lrclib"
 msgstr ""
 
-#: lib/songIndex.js:294 lib/songIndex.js:298
-msgid "Check this"
+#: lib/songIndex.js:314 lib/songIndex.js:317
+msgid "Check lyrics"
 msgstr ""
 
-#: lib/songIndex.js:294
+#: lib/songIndex.js:315
 msgid "✅ Word synced here"
 msgstr ""
 
-#: lib/songIndex.js:296
+#: lib/songIndex.js:315
+msgid "Word synced here"
+msgstr ""
+
+#: lib/songIndex.js:317
 msgid "Publish this timing"
 msgstr ""
 
-#: lib/songIndex.js:300
+#: lib/songIndex.js:319
+msgid "Check this"
+msgstr ""
+
+#: lib/songIndex.js:321
 msgid "✅ Instrumental"
 msgstr ""
 
-#: lib/songIndex.js:306
+#: lib/songIndex.js:327
 msgid "Failed"
 msgstr ""
 
-#: lib/songIndex.js:308
+#: lib/songIndex.js:329
 msgid "Not on YouTube"
 msgstr ""
 
-#: lib/songIndex.js:311
+#: lib/songIndex.js:332
 msgid "Checking lrclib"
 msgstr ""
 
-#: lib/songIndex.js:312
+#: lib/songIndex.js:333
 msgid "Artist not on your list"
 msgstr ""
 
-#: lib/songIndex.js:312
+#: lib/songIndex.js:333
 msgid "Search stopped"
 msgstr ""
 
-#: lib/songIndex.js:315 lib/songIndex.js:354
+#: lib/songIndex.js:336 lib/songIndex.js:376
 msgid "Line synced on lrclib"
 msgstr ""
 
-#: lib/songIndex.js:316 lib/songIndex.js:354
+#: lib/songIndex.js:337 lib/songIndex.js:376
 msgid "Plain lyrics on lrclib"
 msgstr ""
 
-#: lib/songIndex.js:316
+#: lib/songIndex.js:337
 msgid "No lyrics found"
 msgstr ""
 
-#: lib/songIndex.js:320
+#: lib/songIndex.js:341
 msgid "Paused, Swell is off"
 msgstr ""
 
-#: lib/songIndex.js:320
+#: lib/songIndex.js:341
 msgid "Preparing stopped"
 msgstr ""
 
-#: lib/songIndex.js:320
+#: lib/songIndex.js:341
 msgid "Coming up"
 msgstr ""
 
-#: lib/songIndex.js:320
+#: lib/songIndex.js:341
 msgid "Up next"
 msgstr ""
 
-#: lib/songIndex.js:324
+#: lib/songIndex.js:345
 msgid "1 song ahead of it"
 msgstr ""
 
-#: lib/songIndex.js:324
+#: lib/songIndex.js:345
 msgid "%s songs ahead of it"
 msgstr ""
 
-#: lib/songIndex.js:330
+#: lib/songIndex.js:351
 msgid "better lyrics"
 msgstr ""
 
-#: lib/songIndex.js:330
+#: lib/songIndex.js:351
 msgid "lyrics"
 msgstr ""
 
-#: lib/songIndex.js:330
+#: lib/songIndex.js:351
 msgid "visual"
 msgstr ""
 
-#: lib/songIndex.js:330
+#: lib/songIndex.js:351
 msgid "beats"
 msgstr ""
 
-#: lib/songIndex.js:330
+#: lib/songIndex.js:351
 msgid "samples"
 msgstr ""
 
-#: lib/songIndex.js:331
+#: lib/songIndex.js:352
 msgid "a closer upload"
 msgstr ""
 
-#: lib/songIndex.js:333
+#: lib/songIndex.js:354
 msgid "Preparing its %s"
 msgstr ""
 
-#: lib/songIndex.js:335
+#: lib/songIndex.js:356
 msgid "Failed on its %s: %s"
 msgstr ""
 
-#: lib/songIndex.js:335 lib/songIndex.js:358
+#: lib/songIndex.js:356 lib/songIndex.js:380
 msgid "No reason recorded"
 msgstr ""
 
-#: lib/songIndex.js:343
-msgid "Lyrics match: %s of %s words"
+#: lib/songIndex.js:364
+msgid "Most of these lines weren't heard in the song, so they may be the wrong lyrics"
 msgstr ""
 
-#: lib/songIndex.js:344
-msgid "Prepared, with no lyrics"
-msgstr ""
-
-#: lib/songIndex.js:344
-msgid "No record of where these lyrics came from"
-msgstr ""
-
-#: lib/songIndex.js:352
-msgid "Settings says why, under Lyrics and songs"
-msgstr ""
-
-#: lib/songIndex.js:352
-msgid "Waiting on YouTube or lrclib, then it carries on"
-msgstr ""
-
-#: lib/songIndex.js:361
-msgid "YouTube has nothing by this name and length. Closest: %s. Swell looks again later"
-msgstr ""
-
-#: lib/songIndex.js:363
-msgid "YouTube has nothing by this name and length. Swell looks again later"
+#: lib/songIndex.js:365
+msgid "Timing may be off where it's yellow"
 msgstr ""
 
 #: lib/songIndex.js:366
-msgid "Swell doesn't look for this artist's lyrics or prepare their songs. Add them in Settings, or play the song"
+msgid "Prepared, with no lyrics"
 msgstr ""
 
-#: lib/songIndex.js:367
-msgid "Paused on battery, before it got to this song"
-msgstr ""
-
-#: lib/songIndex.js:368
-msgid "It hadn't got to this song. It carries on the next time Swell runs"
-msgstr ""
-
-#: lib/songIndex.js:372
-msgid "Not coming: past the 50 songs Swell prepares for one artist"
-msgstr ""
-
-#: lib/songIndex.js:373
-msgid "Not coming: lrclib's words for it run past its end, so the length there is wrong"
+#: lib/songIndex.js:366
+msgid "No record of where these lyrics came from"
 msgstr ""
 
 #: lib/songIndex.js:374
+msgid "Settings says why, under Lyrics and songs"
+msgstr ""
+
+#: lib/songIndex.js:374
+msgid "Waiting on YouTube or lrclib, then it carries on"
+msgstr ""
+
+#: lib/songIndex.js:383
+msgid "YouTube has nothing by this name and length. Closest: %s. Swell looks again later"
+msgstr ""
+
+#: lib/songIndex.js:385
+msgid "YouTube has nothing by this name and length. Swell looks again later"
+msgstr ""
+
+#: lib/songIndex.js:388
+msgid "Swell doesn't look for this artist's lyrics or prepare their songs. Add them in Settings, or play the song"
+msgstr ""
+
+#: lib/songIndex.js:389
+msgid "Paused on battery, before it got to this song"
+msgstr ""
+
+#: lib/songIndex.js:390
+msgid "It hadn't got to this song. It carries on the next time Swell runs"
+msgstr ""
+
+#: lib/songIndex.js:394
+msgid "Not coming: past the 50 songs Swell prepares for one artist"
+msgstr ""
+
+#: lib/songIndex.js:395
+msgid "Not coming: lrclib's words for it run past its end, so the length there is wrong"
+msgstr ""
+
+#: lib/songIndex.js:396
 msgid "Not coming by itself: Deezer, Apple and lrclib don't list it for this artist. Play it for 30 s with Prepare songs I play on"
 msgstr ""
 
@@ -574,7 +586,7 @@ msgstr ""
 msgid "%s in all"
 msgstr ""
 
-#: prefs.js:82 songIndexPage.js:170
+#: prefs.js:82 songIndexPage.js:185
 msgid "Songs"
 msgstr ""
 
@@ -730,7 +742,7 @@ msgstr ""
 msgid "Download"
 msgstr ""
 
-#: prefs.js:254 songIndexPage.js:433
+#: prefs.js:254 songIndexPage.js:451
 msgid "Copied"
 msgstr ""
 
@@ -738,7 +750,7 @@ msgstr ""
 msgid "Copy"
 msgstr ""
 
-#: prefs.js:259 songIndexPage.js:409
+#: prefs.js:259 songIndexPage.js:427
 msgid "Try again"
 msgstr ""
 
@@ -810,155 +822,159 @@ msgstr ""
 msgid "Size cap (GB)"
 msgstr ""
 
-#: songIndexPage.js:126
+#: songIndexPage.js:127
 msgid "Other ways to open it"
 msgstr ""
 
 #: songIndexPage.js:143
+msgid "Timing may be off at %s"
+msgstr ""
+
+#: songIndexPage.js:158
 msgid "Listen on Splice"
 msgstr ""
 
-#: songIndexPage.js:145
+#: songIndexPage.js:160
 msgid "The pack on Splice"
 msgstr ""
 
-#: songIndexPage.js:147
+#: songIndexPage.js:162
 msgid "1 other export of this take"
 msgstr ""
 
-#: songIndexPage.js:147
+#: songIndexPage.js:162
 msgid "%s other exports of this take"
 msgstr ""
 
-#: songIndexPage.js:179
+#: songIndexPage.js:194
 msgid "Find an artist"
 msgstr ""
 
-#: songIndexPage.js:191
+#: songIndexPage.js:206
 msgid "Counting plays is off, so artists you only played aren't here. It's under Lyrics and songs."
 msgstr ""
 
-#: songIndexPage.js:310
+#: songIndexPage.js:325
 msgid "No artists yet"
 msgstr ""
 
-#: songIndexPage.js:311
+#: songIndexPage.js:326
 msgid "List your artists in Settings under Lyrics and songs, or turn on Count plays or Prepare songs I play. Artists show up here once there's something on this computer about them."
 msgstr ""
 
-#: songIndexPage.js:322
+#: songIndexPage.js:337
 msgid "Still looking for this artist's songs and albums"
 msgstr ""
 
-#: songIndexPage.js:354
+#: songIndexPage.js:369
 msgid "No songs here yet"
 msgstr ""
 
-#: songIndexPage.js:355
+#: songIndexPage.js:370
 msgid "Deezer, Apple and lrclib don't list anything under this name so far."
 msgstr ""
 
-#: songIndexPage.js:355
+#: songIndexPage.js:370
 msgid "Add this artist to your list in Settings to list their songs."
 msgstr ""
 
-#: songIndexPage.js:359
+#: songIndexPage.js:374
 msgid "What isn't prepared here isn't coming: this artist isn't on your list in Settings."
 msgstr ""
 
-#: songIndexPage.js:360
+#: songIndexPage.js:375
 msgid "What isn't prepared here isn't coming: Prepare my artists is off in Settings, under Lyrics and songs."
 msgstr ""
 
-#: songIndexPage.js:361
+#: songIndexPage.js:376
 msgid "Couldn't read which songs are coming up. Trying again in a moment."
 msgstr ""
 
-#: songIndexPage.js:367
+#: songIndexPage.js:382
 msgid "Singles"
 msgstr ""
 
-#: songIndexPage.js:367
+#: songIndexPage.js:382
 msgid "Other songs"
 msgstr ""
 
-#: songIndexPage.js:369
+#: songIndexPage.js:384
 msgid "EP"
 msgstr ""
 
-#: songIndexPage.js:399
+#: songIndexPage.js:414
 msgid "Prepared here"
 msgstr ""
 
-#: songIndexPage.js:409
+#: songIndexPage.js:427
 msgid "Tries every failed song again"
 msgstr ""
 
-#: songIndexPage.js:421
+#: songIndexPage.js:439
 msgid "Copy LRC"
 msgstr ""
 
-#: songIndexPage.js:421
+#: songIndexPage.js:439
 msgid "The timed lines, for pasting into the synced box on lrclibup"
 msgstr ""
 
-#: songIndexPage.js:422 ui/pill.js:275
+#: songIndexPage.js:440 ui/pill.js:275
 msgid "More"
 msgstr ""
 
-#: songIndexPage.js:433
+#: songIndexPage.js:451
 msgid "No timed lines in this one"
 msgstr ""
 
-#: songIndexPage.js:445
+#: songIndexPage.js:463
 msgid "1 weak match, likely chance"
 msgstr ""
 
-#: songIndexPage.js:445
+#: songIndexPage.js:463
 msgid "%s weak matches, likely chance"
 msgstr ""
 
-#: songIndexPage.js:446
+#: songIndexPage.js:464
 msgid "No confident match."
 msgstr ""
 
-#: songIndexPage.js:449
+#: songIndexPage.js:467
 msgid "No samples found"
 msgstr ""
 
-#: songIndexPage.js:449
+#: songIndexPage.js:467
 msgid "Phrases under about 5 s, and chops of a note or two, can't be found."
 msgstr ""
 
-#: songIndexPage.js:453
+#: songIndexPage.js:471
 msgid "Sample search queued"
 msgstr ""
 
-#: songIndexPage.js:458
+#: songIndexPage.js:476
 msgid "Sample search failed: %s"
 msgstr ""
 
-#: songIndexPage.js:467
+#: songIndexPage.js:485
 msgid "Find samples"
 msgstr ""
 
-#: songIndexPage.js:469
+#: songIndexPage.js:487
 msgid "Downloads the sample index first, 27 MB, once."
 msgstr ""
 
-#: songIndexPage.js:470
+#: songIndexPage.js:488
 msgid "Uses the vocal stem you kept"
 msgstr ""
 
-#: songIndexPage.js:470
+#: songIndexPage.js:488
 msgid "The audio isn't kept, so this downloads and separates it again: minutes of CPU"
 msgstr ""
 
-#: songIndexPage.js:471
+#: songIndexPage.js:489
 msgid "Needs prepared songs set up, under Lyrics and songs"
 msgstr ""
 
-#: songIndexPage.js:478
+#: songIndexPage.js:496
 msgid "Asked"
 msgstr ""
 

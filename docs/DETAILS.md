@@ -336,8 +336,9 @@ A word ends when the separated voice has dropped 10 dB below that word's own lev
 after 4 s. Before a pause, that's usually 0.08 s early inside a line and 0.15 s early at the end of one, against ends marked by
 hand in ten songs. An echo or a backing voice as loud as the singer can hold a word for up to 2.6 s too long.
 
-It does worst on heavily processed vocals. Every word still gets a time then, but it can be wrong. When few of a song's words
-sound like its lyrics, the Songs page marks it **Check this**.
+It does worst on heavily processed vocals. Every word still gets a time then, but it can be wrong. The Songs page shows where
+in a song that's likely, going by how clearly each line was heard. In eleven songs timed by hand, about three out of four
+marked lines were noticeably off, but it only marked a third of all the lines that were.
 
 The model is [Cohere Transcribe 2.0 Nano](https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX), which knows
 14 languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish
@@ -377,11 +378,14 @@ from you:
 | Chip | Meaning |
 |---|---|
 | No lyrics found | lrclib doesn't have it. You could add it |
-| Check this | Under half of the lyrics' words were heard, so the timing may be off, or the lyrics wrong |
+| Check lyrics | Over half of the lyrics' lines weren't heard in the song, so they may be another song's |
+| Check this | There's no record of where its lyrics came from |
 | Publish this timing | Swell timed the words, and lrclib only had them without timing |
 | Failed | It couldn't be prepared, and the card says why |
 
-A finished song says **✅ Word synced**, **✅ Word synced here** (timed on your computer) or **✅ Instrumental**.
+A finished song says **✅ Word synced**, **✅ Word synced here** (timed on your computer) or **✅ Instrumental**. **Word synced
+here** without the ✅ comes with a strip as long as the song, which is yellow where the timing may be off. A song timed before
+Swell kept track of that has neither.
 
 Each song links to its **lrclib** record, **YouTube**, **YouTube Music** and **Genius**. **Publish on lrclibup** opens a site
 for adding lyrics to lrclib, with the song's details filled in, and **Copy LRC** copies a prepared song's timed lines to

@@ -121,7 +121,7 @@ export function builtRank(sidecar) {
 export const worthRebuilding = (sidecar, rec, edited = false) => !!rec && !rec.instrumental && (rec.id === sidecar.lrclib?.id
     ? edited && !rec.hasWordSync && lyricRank(rec) >= builtRank(sidecar) : lyricRank(rec) > builtRank(sidecar));
 
-// A prepared song lrclib may have something better for by now: anything short of word timing done by hand. Its chip says "Check this" or "No lyrics".
+// A prepared song lrclib may have something better for by now: anything short of word timing done by hand.
 export function worthAskingAgain(s) {
     if (s.instrumental)
         return false;

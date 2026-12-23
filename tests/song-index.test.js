@@ -2,7 +2,7 @@
 // Worked out from files in a throwaway home, by the function the worker uses.
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
-import {buildSongIndex, clock, hitEvidence, keptHits, lrclibupUrl, sidecarLrc, sidecarOrigin, songChip, songDetail, songLinks, sortedHits, summarizeSidecar, verdictWord} from '../src/lib/songIndex.js';
+import {buildSongIndex, clock, hitEvidence, keptHits, lrclibupUrl, sidecarLrc, sidecarOrigin, songChip, songDetail, songLinks, sortedHits, summarizeSidecar, unsureStretches, verdictWord} from '../src/lib/songIndex.js';
 import {buildReport, verdict} from '../src/lib/samples/report.js';
 import {sampleInfo} from '../src/lib/samples/search.js';
 import {lengthsToOffsets, loadMeta} from '../src/lib/samples/meta.js';
@@ -80,7 +80,7 @@ const data = {
     plays: {'Mira Ost': 3, 'Disphing, Tanger': 2},
     played: {a: {artist: 'Mira Ost', title: 'Harbour', album: 'Tidal', length: 201, video: 'hhhhhhhhhhh'}},
     sidecars: [
-        sidecar('Disphing', 'href - inertia', 217, {origin: 'lrclib line sync + alignment', lyric_words: 300, matched: 280, heard: 320}, {match: {lrclib: {id: 7, artist: 'Disphing', title: 'href - inertia', album: 'href'}, youtube: {ids: ['dQw4w9WgXcQ']}}, samples: {hits: [
+        sidecar('Disphing', 'href - inertia', 217, {origin: 'lrclib line sync + alignment', lyric_words: 300, matched: 280, sung_lines: 40, unsure: []}, {match: {lrclib: {id: 7, artist: 'Disphing', title: 'href - inertia', album: 'href'}, youtube: {ids: ['dQw4w9WgXcQ']}}, samples: {hits: [
             {name: 'weak.wav', verdict: 'WEAK', score: 1.2, url: 'u', segments: []}, {name: 'strong.wav', verdict: 'STRONG', score: 7, url: 'u2', segments: [[15, 44]], transpose: 4, stretch: 0.97, support: ['x']},
         ]}}),
         sidecar('Disphing', 'plain one', 150, {origin: 'lrclib plain lyrics + alignment', lyric_words: 100, matched: 20, heard: 400}),
@@ -88,7 +88,7 @@ const data = {
         sidecar('Disphing', 'timed', 120, {origin: 'lrclib word sync'}),
         sidecar('Disphing', 'older', 130, {}),
         sidecar('Disphing', 'no words', 140, {}, {lyrics: {instrumental: true}}),
-        sidecar('Solo Act', 'Only Prepared', 200, {origin: 'lrclib line sync + alignment', lyric_words: 10, matched: 10}),
+        sidecar('Solo Act', 'Only Prepared', 200, {origin: 'lrclib line sync + alignment', lyric_words: 10, matched: 10, sung_lines: 5, unsure: []}),
     ],
     walks: [{artist: 'Disphing', done: true, songs: [
         listing(7, 'Disphing', 'href', 'href - inertia', 217),
@@ -216,8 +216,8 @@ check('rebuild: not sideways or down', !worthRebuilding(madeFrom('lrclib line sy
 check('rebuild: not for the listing it was built from', !worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 5}}), word));
 check('rebuild: for that one again once it\'s edited, if it has as much', worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 6}}), line, true) && !worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 7}}), plain, true) && !worthRebuilding(madeFrom('lrclib word sync', {lrclib: {id: 5}}), word, true));
 check('rebuild: an instrumental stays one', !worthRebuilding(madeFrom('', {instrumental: true}), word) && !worthRebuilding(madeFrom(null), {...line, instrumental: true}));
-check('asks again: nothing to show, or too few words heard', worthAskingAgain(madeFrom(null)) && worthAskingAgain(madeFrom('lrclib line sync + alignment', {lyricWords: 100, matched: 20})));
-check('asks again: not with word timing from lrclib, or for an instrumental', worthAskingAgain(madeFrom('lrclib line sync + alignment', {lyricWords: 100, matched: 90})) && !worthAskingAgain(madeFrom('lrclib word sync')) && !worthAskingAgain(madeFrom('', {instrumental: true})));
+check('asks again: nothing to show, or our own timing', worthAskingAgain(madeFrom(null)) && worthAskingAgain(madeFrom('lrclib line sync + alignment')));
+check('asks again: not with word timing from lrclib, or for an instrumental', !worthAskingAgain(madeFrom('lrclib word sync')) && !worthAskingAgain(madeFrom('', {instrumental: true})));
 
 // A store dropping a track: the prepared song keeps its row, and an unprepared one with no listing is gone.
 const stores = tracks => [{title: 'Dropped', type: 'album', year: 2020, tracks}];
@@ -256,21 +256,21 @@ const notOn = await comingUp({...inLine, preparing: false});
 check('not coming: says why, once for the artist', notOn.why === 'off' && notOn.word === 'Line synced on lrclib' && (await comingUp({...inLine, unread: true})).why === 'unread' && (await comingUp(inLine)).why === null);
 // Your artists' songs always have every part, and one that's missing gets done, so the row says so: prepared or not, there's no third answer.
 const twoIs = (made, stages, extra) => ({...inLine, sidecars: [{...sidecar('T', 'two', 100, made, extra), stages}]});
-const aligned = {origin: 'lrclib line sync + alignment', lyric_words: 10, matched: 9}, id2 = {match: {lrclib: {id: 2, artist: 'T', title: 'two'}}};
+const aligned = {origin: 'lrclib line sync + alignment', lyric_words: 10, matched: 9, sung_lines: 5, unsure: [[10, 12]]}, id2 = {match: {lrclib: {id: 2, artist: 'T', title: 'two'}}};
 const all = ['words', 'analysis', 'beats'];
 await says('prepared before lrclib had lyrics', comingUp(twoIs({}, all, {lyrics: {}})), 'Coming up', '1 song ahead of it · Line synced on lrclib');
 await says('the same in a file from before parts', comingUp(twoIs({}, null, {lyrics: {}})), 'Coming up', '1 song ahead of it · Line synced on lrclib');
-await says('no beats', comingUp(twoIs(aligned, ['words', 'analysis'], id2)), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Coming up: beats · 1 song ahead of it');
-await says('no beats, and the rest are done', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), sidecars: [twoIs(aligned, ['words', 'analysis'], id2).sidecars[0], {...sidecar('T', 'one', 100, aligned, {match: {lrclib: {id: 1}}}), stages: all}]}), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Up next: beats');
+await says('no beats', comingUp(twoIs(aligned, ['words', 'analysis'], id2)), 'Word synced here', 'Timing may be off where it\'s yellow · Coming up: beats · 1 song ahead of it');
+await says('no beats, and the rest are done', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), sidecars: [twoIs(aligned, ['words', 'analysis'], id2).sidecars[0], {...sidecar('T', 'one', 100, aligned, {match: {lrclib: {id: 1}}}), stages: all}]}), 'Word synced here', 'Timing may be off where it\'s yellow · Up next: beats');
 await says('better lyrics', comingUp(twoIs({origin: 'lrclib plain lyrics + alignment'}, all)), 'Publish this timing', 'Coming up: better lyrics · 1 song ahead of it');
 await says('no lyrics anywhere, and no beats', comingUp({...twoIs({}, ['words', 'analysis'], {lyrics: {}}), walks: walkT(inLine.walks[0].songs[0], listing(2, 'T', 'an album', 'two', 100, {synced: false, plain: false}))}), 'No lyrics found', 'Prepared, with no lyrics · Coming up: beats · 1 song ahead of it');
 const offBy = (extra, stages = all) => twoIs({...aligned, offset: -1.9}, stages, {match: {...id2.match, audio_s: 102, ...extra}});
-await says('made from the wrong upload', comingUp(offBy({})), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Coming up: a closer upload · 1 song ahead of it');
-await says('made from the closest upload there is', comingUp(offBy({youtube: {closest: true}})), '✅ Word synced here', 'Lyrics match: 9 of 10 words');
-await says('nothing closer to be had, for now', comingUp({...offBy({}), failed: [cut(100, {artist: 'T', title: 'two', no_audio: true, at: 1, recheck_at: 9e12})]}), '✅ Word synced here', 'Lyrics match: 9 of 10 words');
-await says('nothing missing', comingUp(twoIs(aligned, all, id2)), '✅ Word synced here', 'Lyrics match: 9 of 10 words');
-await says('a part being done', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), status: {state: 'working', song: {artist: 'T', title: 'two', duration: 100}, stage: 'finding beats'}}), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Preparing its beats (finding beats)');
-await says('a part that failed', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), failed: [{artist: 'T', title: 'two', duration: 100, reason: 'broke'}]}), '✅ Word synced here', 'Lyrics match: 9 of 10 words · Failed on its beats: broke');
+await says('made from the wrong upload', comingUp(offBy({})), 'Word synced here', 'Timing may be off where it\'s yellow · Coming up: a closer upload · 1 song ahead of it');
+await says('made from the closest upload there is', comingUp(offBy({youtube: {closest: true}})), 'Word synced here', 'Timing may be off where it\'s yellow');
+await says('nothing closer to be had, for now', comingUp({...offBy({}), failed: [cut(100, {artist: 'T', title: 'two', no_audio: true, at: 1, recheck_at: 9e12})]}), 'Word synced here', 'Timing may be off where it\'s yellow');
+await says('nothing missing', comingUp(twoIs(aligned, all, id2)), 'Word synced here', 'Timing may be off where it\'s yellow');
+await says('a part being done', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), status: {state: 'working', song: {artist: 'T', title: 'two', duration: 100}, stage: 'finding beats'}}), 'Word synced here', 'Timing may be off where it\'s yellow · Preparing its beats (finding beats)');
+await says('a part that failed', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), failed: [{artist: 'T', title: 'two', duration: 100, reason: 'broke'}]}), 'Word synced here', 'Timing may be off where it\'s yellow · Failed on its beats: broke');
 const three = more => ({walks: walkT(...inLine.walks[0].songs, listing(3, 'T', 'elsewhere', 'three', 100, more))});
 await says('past the limit', comingUp({...three(), limit: 2}, 'three'), 'Line synced on lrclib', 'Not coming: past the 50 songs Swell prepares for one artist');
 await says('words that run past the end', comingUp(three({starts: '02:30.00'}), 'three'), 'Line synced on lrclib', 'Not coming: lrclib\'s words for it run past its end, so the length there is wrong');
@@ -291,7 +291,7 @@ const near = (await indexOf({
 })).artists[0].albums.flatMap(a => a.songs)[0];
 check('nothing on YouTube: the nearest miss, which answers "but it\'s right there"', songDetail(near, _).includes('Closest: "song" by T - Topic, 113 s'), songDetail(near, _));
 
-const dropping = async rel => (await indexOf({listed: ['S'], sidecars: ['made', 'also made'].map(t => sidecar('S', t, 200, {origin: 'lrclib line sync + alignment', lyric_words: 10, matched: 10})), catalogs: {s: rel}})).artists[0].albums.flatMap(a => a.songs).map(s => s.title).sort().join();
+const dropping = async rel => (await indexOf({listed: ['S'], sidecars: ['made', 'also made'].map(t => sidecar('S', t, 200, {origin: 'lrclib line sync + alignment', lyric_words: 10, matched: 10, sung_lines: 5, unsure: []})), catalogs: {s: rel}})).artists[0].albums.flatMap(a => a.songs).map(s => s.title).sort().join();
 check('a store dropping a track: before', await dropping(stores(threeTracks)) === 'also made,made,never made');
 check('a store dropping a track: the prepared one keeps its row, the other disappears', await dropping(stores(threeTracks.slice(1, 2))) === 'also made,made');
 
@@ -369,7 +369,7 @@ for (const [t, want] of Object.entries(states))
     check(`${t} is ${want}`, song('Disphing', t)?.state === want, song('Disphing', t)?.state);
 check('an origin nothing recognizes doesn\'t get guessed', sidecarOrigin({origin: 'something new'}) === 'prepared');
 
-check('detail: alignment numbers, not a score', songDetail(song('Disphing', 'href - inertia'), _) === 'Lyrics match: 280 of 300 words');
+check('detail: nothing when nothing\'s off', songDetail(song('Disphing', 'href - inertia'), _) === '');
 check('detail: why it failed', songDetail(song('Disphing', 'href - broke'), _) === 'no matching audio');
 check('detail: says nothing the next step already does', songDetail(song('Disphing', 'href - nothing'), _) === '');
 check('detail: prepared, and lrclib has nothing', songDetail(song('Disphing', 'wordless'), _) === 'Prepared, with no lyrics' && songChip(song('Disphing', 'wordless'), _).solid);
@@ -402,7 +402,23 @@ check('unasked: or when it\'s the battery', idle(await unasked({...searchingAt(n
 const unsearched = await unasked({listed: [], played: {a: {artist: 'acloudyskye', title: 'Dive', length: 200}}, ...searchingAt(nowS)});
 check('unasked: an artist nobody searches for', unsearched.word === 'Artist not on your list' && !unsearched.busy && !unsearched.waiting && !!unsearched.detail, JSON.stringify(unsearched));
 check('unasked: the most played are searched for too', spins(await unasked({listed: [], searched: ['acloudyskye'], played: {a: {artist: 'acloudyskye', title: 'Dive', length: 200}}, ...searchingAt(nowS)})));
-check('under half the words heard: check it', songChip({state: 'line', sidecar: {lyricWords: 100, matched: 49}}, _).word === 'Check this' && songChip({state: 'line', sidecar: {lyricWords: 100, matched: 50}}, _).word !== 'Check this');
+// What it says about its own timing, by which of a song's ten lines prep was unsure of.
+const timed = (unsure, state = 'line', made = {}) => {
+    const s = {state, working: null, sidecar: {...summarizeSidecar({match: {artist: 'a', title: 't', duration_s: 100}, made_by: {origin: 'lrclib line sync', sung_lines: 10, unsure, ...made}, lyrics: {lrc: 'x'}}, 'f')}};
+    return JSON.stringify([songChip(s, _).word, songChip(s, _).color, songDetail(s, _), unsureStretches(s)]);
+};
+const linesAt = (...starts) => starts.map(t => [t, t + 3]);
+const timing = (name, got, ...want) => check(`timing: ${name}`, got === JSON.stringify(want), got);
+timing('every line heard', timed([]), '✅ Word synced here', 'line', '', []);
+timing('some not: where', timed(linesAt(10, 50)), 'Word synced here', 'line', 'Timing may be off where it\'s yellow', [[10, 13], [50, 53]]);
+timing('neighbours are one stretch', timed(linesAt(10, 14, 17, 30)), 'Word synced here', 'line', 'Timing may be off where it\'s yellow', [[10, 20], [30, 33]]);
+timing('and one line inside another', timed([[10, 20], [12, 14], [21, 23]]), 'Word synced here', 'line', 'Timing may be off where it\'s yellow', [[10, 23]]);
+timing('half of them is still that', timed(linesAt(10, 20, 30, 40, 50)), 'Word synced here', 'line', 'Timing may be off where it\'s yellow', linesAt(10, 20, 30, 40, 50));
+timing('over half: they may be another song\'s', timed(linesAt(10, 20, 30, 40, 50, 60)), 'Check lyrics', 'transcribed', 'Most of these lines weren\'t heard in the song, so they may be the wrong lyrics', []);
+timing('a file from before that: no claim', timed(undefined, 'line', {lyric_words: 100, matched: 20}), 'Word synced here', 'line', '', []);
+timing('lrclib\'s own word timing isn\'t judged', timed(undefined, 'word'), '✅ Word synced', 'word', '', []);
+timing('from plain lyrics: still worth publishing', timed(linesAt(10), 'plain'), 'Publish this timing', 'plain', 'Timing may be off where it\'s yellow', [[10, 13]]);
+timing('unless they\'re the wrong ones', timed(linesAt(1, 2, 3, 4, 5, 6), 'plain'), 'Check lyrics', 'transcribed', 'Most of these lines weren\'t heard in the song, so they may be the wrong lyrics', []);
 const links = Object.fromEntries(songLinks(song('Disphing', 'href - inertia'), _).map(l => [l.id, l]));
 check('its lrclib record', links.lrclib.uri === 'https://lrclib.net/api/get/7' && links.lrclib.label === 'lrclib record');
 check('the upload it came from', links.youtube.uri === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' && links.music.uri === 'https://music.youtube.com/watch?v=dQw4w9WgXcQ');
