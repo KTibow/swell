@@ -102,23 +102,50 @@ def _fit(rel, same, starts, longest):
     return np.maximum(out, FLOOR)
 
 
-def _search(fits, frame, length, quiet, sung, first):
-    """The best layout. fits: per word, from _fit. frame: the row of fits each grid step is in. length: score of [word, steps long].
-    quiet: cost of a word up to each step. sung: cost of a gap up to each step. first: score of the line starting at each step.
+def _apart(fit, score):
+    """The fits of a word that starts with the label the one before it ends with: they can't both be heard in one sound, so a start within one
+    waits for the next. score: that label's, per frame. Between two sounds it drops to 0, or under half of both."""
+    n = len(fit)
+    score = np.append(score[:n], 0)
+    over = np.arange(n + 1)                                     # when the sound that began before each frame is over
+    a, top, low = None, 0, 0                                    # the frames where a sound starts, and is the loudest and then the quietest
+    for i, x in enumerate(score):
+        if a is None:
+            if x > 0:
+                a = top = low = i
+        elif x <= 0:
+            over[a + 1:i], a = i, None
+        elif x > 1 and score[low] < min(score[top], x) / 2:
+            over[a + 1:low], a = low, low
+            top = low = i
+        elif x > score[top]:
+            top = low = i
+        elif x < score[low]:
+            low = i
+    wait = over[:n] - np.arange(n)
+    d = np.arange(fit.shape[1]) - wait[:, None]
+    return np.where((d > 0) & (over[:n, None] < n), fit[np.minimum(over[:n, None], n - 1), np.maximum(d, 0)], FLOOR)
+
+
+def _search(fits, again, frame, length, quiet, sung, first):
+    """The best layout. fits: per word, from _fit. again: per word, whether it's _apart from the one before. frame: the row of fits each grid
+    step is in. length: score of [word, steps long]. quiet: cost of a word up to each step. sung: cost of a gap up to each step. first: score
+    of the line starting at each step.
     -> the line's score when it's over by each step, and per word: where the best one that ends at each step starts, and where it ends when
     the next one starts at each step."""
     T = len(first)
     s, d, t = np.arange(T), np.arange(LONGEST + 1), np.arange(T + 1)
     end = np.minimum(s[:, None] + d, T)
     base = np.where((s[:, None] + d <= T) & (d > 0), quiet[s][:, None] - quiet[end] - np.maximum(3 - d, 0), -1e9)
-    span = np.clip(frame[end] - frame[:T, None], 1, fits[0].shape[1] - 1)
+    span = np.minimum(frame[end] - frame[:T, None], fits[0].shape[1] - 1)
     start = t[:, None] - d                                      # of a word that ends at t and lasts d
     can = (start >= 0) & (start < T)
     start = np.clip(start, 0, T - 1)
     ready = -sung                                               # the best with the words so far and a gap, or none, up to each step
     starts, ends = [], []
     for w, fit in enumerate(fits):
-        x = (ready[:T] + (first if w == 0 else 0))[:, None] + base + length[w] + fit[frame[:T, None], span]
+        least = 0 if again[w + 1:w + 2] == [True] else 1        # two words can share a frame, but not one sound
+        x = (ready[:T] + (first if w == 0 else 0))[:, None] + base + length[w] + fit[frame[:T, None], np.maximum(span, least)]
         x = np.where(can, x[start, d], -1e9)
         k = x.argmax(1)
         x = x[t, k]
@@ -154,6 +181,8 @@ class _Line:
         rel, self.frame = scores[frame[0]:frame[-1] + 1 + longest], frame - frame[0]
         rows = np.arange(self.frame[-1] + 1)
         self.fits = [_fit(rel[:, l], np.array([False] + [p == q for p, q in zip(l, l[1:])]), rows, longest) for l in labels]
+        self.again = [False] + [p[-1] == q[0] for p, q in zip(labels, labels[1:])]
+        self.fits = [_apart(f, rel[:, l[0]]) if again else f for f, l, again in zip(self.fits, labels, self.again)]
         k = np.minimum((x * 100).round().astype(int), len(singing) - 2)
         voice = (singing[k] + singing[k + 1]) / 2
         self.quiet = np.append(0, np.cumsum(QUIET * (1 - voice) * DT))
@@ -169,7 +198,7 @@ class _Line:
         if before:
             k = np.clip(np.arange(len(first)) + self.at - before.at, 0, len(before.total) - 1)
             first = first + np.maximum(before.total[k], before.total[-1] - OVERLAP)
-        self.total, self.starts, self.ends = _search(self.fits, self.frame, cost, self.quiet, self.sung, first)
+        self.total, self.starts, self.ends = _search(self.fits, self.again, self.frame, cost, self.quiet, self.sung, first)
 
     def settle(self, by):
         """Picks the best layout that's over by a step of the song, or the best of all if that's worth the overlap. -> the step it starts on"""
@@ -238,8 +267,9 @@ def _path(scores, labels):
 
 
 def words(text):
-    """Keeps each word's own trailing space: Lyricsfile joins them back without adding any."""
-    return re.findall(r"\S+\s*", text)
+    """Keeps each word's own trailing space: Lyricsfile joins them back without adding any. The parts of a hyphenated word are words too, as
+    "I-I-I" is sung three times."""
+    return [p for w in re.findall(r"\S+\s*", text) for p in re.split(r"(?<=\w-)(?=\w)", w)]
 
 
 def _starts(scores, labels):

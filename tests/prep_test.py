@@ -85,6 +85,9 @@ eq("two voices can still sing over each other", (near(at(ls[0]), [1.04, 2.4]), n
 # The model hears a held "b" as it starts and, more clearly, as it ends.
 ls, st = timed_by(force.force_lines, *song(9, [(0, 1.04, 1.44), (1, 1.44, 1.6), (1, 3.44, 3.84)], [(0, 1.04), (4, 9)]), {"text": "a b", "t": 1.0, "end": 5.0})
 eq("a held word starts where it's first heard, and lasts", (near(at(ls[0]), [1.04, 1.44]), near(at(ls[0], "end"), [1.44, 4.0], 0.2)), (True, True))
+ls, st = timed_by(force.force_lines, *song(9, [(0, 1.04, 1.44), (1, 2.0, 2.48), (1, 3.04, 3.2)], [(0, 1.04), (1.44, 2.0), (2.48, 3.04), (3.5, 9)]), {"text": "a b b", "t": 1.0, "end": 5.0})
+eq("the same word twice takes two sounds", near(at(ls[0]), [1.04, 2.0, 3.04]), True)
+eq("a word's hyphenated parts are timed on their own", [force.words(t) for t in ("(who I-I-I)  co- one", "uh--oh -yeah- ")], [["(who ", "I-", "I-", "I)  ", "co- ", "one"], ["uh--oh ", "-yeah- "]])
 ls, st = timed_by(force.force_plain, *heard, {"text": "a b"}, {"text": "a b"})
 eq("lyrics without times find their lines", (near([l["t"] for l in ls], [1.04, 5.04], 0.15), near(at(ls[1]), [5.04, 5.44], 0.15)), (True, True))
 eq("not when nobody sings them", timed_by(force.force_plain, *song(9, [], [(0, 9)]), {"text": "a b"}, {"text": "a b"})[0], None)
