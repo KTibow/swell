@@ -287,6 +287,7 @@ separating, planning the background, timing words, or finding samples. When some
 |---|---|
 | The song itself failed | Puts it on the failed list, with the reason and a button to copy the details. It stays there until **Try again**. |
 | Nothing on YouTube fits | Marks it "Not on YouTube" on the Songs page, and looks again after 30 days, or 7 for a song you played. After a few in a row, it checks that the search still works. |
+| Too few of the words match the singing | Marks it "Couldn't time the lyrics" on the Songs page, with how many matched, and shows the lyrics without timing. For an artist on your list it tries again when the lyrics on lrclib change. |
 | YouTube asks if you're a bot | Waits 30 minutes, then twice as long each time, up to 4 hours. |
 | Network trouble | Waits 5 minutes, then longer, up to an hour. After six tries the song goes on the failed list. |
 | lrclib is down | Tries the song again later, five times over about 75 minutes. Then it prepares the song without lyrics. Playing it still asks lrclib. |

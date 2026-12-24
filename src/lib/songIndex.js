@@ -67,6 +67,8 @@ export function summarizeSidecar(doc, file) {
         origin: doc.made_by?.origin ?? null, source: doc.made_by?.source ?? null, ends: !!doc.made_by?.ends, sungLines: doc.made_by?.sung_lines ?? 0, unsure: doc.made_by?.unsure ?? null,
         sung: doc.made_by?.unsure?.length ? sungLines(l.lyricsfile) : [],
         instrumental: l.instrumental === true,
+        // Prep had lyrics, and too few of the words matched the singing to time any. An older file doesn't say how few.
+        unmatched: doc.unmatched ? {matched: doc.made_by?.matched ?? null, words: doc.made_by?.lyric_words ?? null} : null,
         hasLyrics: typeof l.lyricsfile === 'string' || typeof l.lrc === 'string' || Array.isArray(l.lines),
         samples: doc.samples ?? null,
         inline: !!doc.inline,
@@ -138,11 +140,11 @@ export function buildSongIndex(data) {
 
 function songState(song) {
     const s = song.sidecar;
-    if (s && (s.hasLyrics || s.instrumental || s.origin))
+    if (s && !s.unmatched && (s.hasLyrics || s.instrumental || s.origin))
         return sidecarOrigin(s);
     // Prepared when lrclib had nothing, or with its word timing cleared from Settings, a song has no lyrics of its own. If those aren't due, it's whatever lrclib has.
     if (s && song.redo && !song.redo.includes('words'))
-        return song.listing?.word ? 'word' : 'none';
+        return song.listing?.word ? 'word' : s.unmatched ? 'unmatched' : 'none';
     if (song.working !== null)
         return 'preparing';
     if (song.place !== undefined)
@@ -155,7 +157,7 @@ function songState(song) {
         return 'instrumental';
     if (song.listing?.word)
         return 'word';
-    return 'none';
+    return s?.unmatched ? 'unmatched' : 'none';
 }
 
 // Whether the line of songs to prepare is moving: 'moving', 'waiting' (on YouTube, lrclib or the network, and it carries on by itself), 'battery', 'off' (Swell
@@ -306,10 +308,11 @@ export function songStrip(song) {
 //
 //   hue    what lyrics exist: word (green, word sync on lrclib), line (blue, line sync on lrclib), plain (pink, words with no timing),
 //          transcribed (amber, nothing on lrclib, or lyrics in doubt), none (gray, nothing to say or nothing on YouTube), queued (violet, in progress),
-//          failed (red)
+//          failed (red, preparing failed, or it had lyrics and couldn't time them)
 //   fill   solid once it's prepared here, outlined before. Instrumentals need nothing, so they're always solid.
 //
 //   checking lrclib -> what lrclib has -> coming up -> preparing -> prepared
+//                                                             \-> couldn't time the lyrics -> (they change on lrclib) -> coming up
 //                                                             \-> failed -> (Try again) -> coming up
 //                                                             \-> no audio on YouTube -> (a month later, a week if it was played) -> coming up
 //
@@ -339,6 +342,8 @@ export function songChip(song, _) {
         return chip(_('Failed'), 'failed', {solid: true});
     case 'noaudio':
         return chip(_('Not on YouTube'), 'none');
+    case 'unmatched':
+        return chip(_('Couldn\'t time the lyrics'), 'failed', {act: true});
     }
     if (song.unasked && !l) {
         return song.search === 'on' ? chip(_('Checking lrclib'), 'queued', {busy: true})
@@ -369,13 +374,26 @@ function partsDetail(song, _) {
     return [`${turnWord(song, _)}: ${parts}`, aheadOf(song, _)].filter(Boolean).join(' · ');
 }
 
+function unmatchedDetail(song, _) {
+    const {matched, words} = song.sidecar.unmatched;
+    return [
+        words ? fill(_('Only %s of the %s words matched the singing, so they show without timing'), matched, words) : _('Too few words matched the singing, so they show without timing'),
+        song.search === 'off' ? '' : _('Swell tries again when the lyrics change on lrclib'),
+    ].filter(Boolean).join('. ');
+}
+
+// It was prepared when lrclib had nothing. Swell goes back for lyrics that came since, but only for an artist it prepares songs by.
+const noLyricsDetail = (song, _) => (!song.listing?.plain && !song.listing?.synced ? _('Prepared, with no lyrics')
+    : song.search === 'off' ? _('Prepared before lrclib had these lyrics. Add the artist in Settings to time them') : _('Prepared before lrclib had these lyrics'));
+
 // One line of what's known about it: what may be wrong with its timing, what's still to come, or the reason it failed. Not a verdict.
 export function songDetail(song, _) {
     const s = song.sidecar;
     if (s && !UNFINISHED.includes(song.state)) {
         const made = wrongWords(s) ? _('Probably the wrong lyrics')
             : s.unsure?.length ? _('Timing may be off where it\'s yellow')
-            : !s.hasLyrics && !s.instrumental ? _('Prepared, with no lyrics') : song.state === 'prepared' ? _('No record of where these lyrics came from') : '';
+            : song.state === 'unmatched' ? unmatchedDetail(song, _)
+            : !s.hasLyrics && !s.instrumental ? noLyricsDetail(song, _) : song.state === 'prepared' ? _('No record of where these lyrics came from') : '';
         return [made, partsDetail(song, _)].filter(Boolean).join(' · ');
     }
     if (song.state === 'preparing')

@@ -118,7 +118,8 @@ export function builtRank(sidecar) {
 
 // Whether this listing is worth preparing a song again for. Having been built from this very listing settles it, whatever came of it, until
 // someone edits it. Word timing done by hand doesn't take preparing: adoptWordSync puts it in.
-export const worthRebuilding = (sidecar, rec, edited = false) => !!rec && !rec.instrumental && (rec.id === sidecar.lrclib?.id
+// Lyrics that couldn't be timed are tried again whenever there's any other text, from whichever listing.
+export const worthRebuilding = (sidecar, rec, edited = false) => !!rec && !rec.instrumental && (sidecar.unmatched ? edited && !rec.hasWordSync && lyricRank(rec) > 0 : rec.id === sidecar.lrclib?.id
     ? edited && !rec.hasWordSync && lyricRank(rec) >= builtRank(sidecar) : lyricRank(rec) > builtRank(sidecar));
 
 // A prepared song lrclib may have something better for by now: anything short of word timing done by hand.

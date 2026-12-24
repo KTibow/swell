@@ -22,7 +22,7 @@ if (!GLib.getenv('SWELL_TEST_TMP')) {
 const {cacheDir, dataDir, sha256, writeJson} = await import('../src/core/io.js');
 const {LyricsStore} = await import('../src/core/lyricsStore.js');
 const {allSongs} = await import('../src/core/prepWork.js');
-const {adoptSameAudio, linkSidecar} = await import('../src/core/sidecar.js');
+const {adoptSameAudio, linkSidecar, readSidecar, sourceHash} = await import('../src/core/sidecar.js');
 const {stagePath} = await import('../src/core/stages.js');
 
 let bad = 0, good = 0;
@@ -43,11 +43,11 @@ async function listOf(d) {
     await put('failed.json', d.failed);
     await put('plays.json', d.plays ?? {});
     await put('played-songs.json', d.played ?? {});
-    for (const {file, doc, stages} of d.sidecars ?? []) {
+    for (const {file, doc, stages, unmatched} of d.sidecars ?? []) {
         const {lyrics, samples, made_by, ...core} = doc;
         await writeJson(dataDir('tracks', file), stages ? core : doc);
         for (const stage of stages ?? [])
-            await writeJson(stagePath(stage, file), stage === 'words' && Object.keys(lyrics).length ? {state: 'done', lyrics, made_by} : {state: 'none'});
+            await writeJson(stagePath(stage, file), stage === 'words' && Object.keys(lyrics).length ? {state: 'done', lyrics, made_by} : {state: 'none', ...(stage === 'words' ? unmatched : {})});
         await linkSidecar(dataDir('tracks', file));
     }
     const own = (kind, artist) => cacheDir(kind, `${sha256(normalize(artist))}.json`);
@@ -71,7 +71,7 @@ async function listOf(d) {
         await Promise.all(songAliases(artist, title).map(key => writeJson(dataDir('tracks', 'aliases', sha256(key).slice(0, 32), file), {duration: 170, listed: 170})));
     await writeJson(cacheDir('uploads.json'), d.uploads ?? {});
     const {songs, tabs, list} = await allSongs({artists: d.preparing ? d.listed : [], listed: d.listed, limit: d.limit, store});
-    return {...d, songs, tabs, list, sidecars: (d.sidecars ?? []).map(({file, doc}) => summarizeSidecar(doc, file))};
+    return {...d, songs, tabs, list, sidecars: await Promise.all((d.sidecars ?? []).map(async ({file, doc, unmatched}) => summarizeSidecar(unmatched ? await readSidecar(dataDir('tracks', file)) : doc, file)))};
 }
 const indexOf = async d => buildSongIndex(await listOf(d));
 
@@ -215,6 +215,8 @@ check('rebuild: word over line over plain over none', worthRebuilding(madeFrom('
 check('rebuild: not sideways or down', !worthRebuilding(madeFrom('lrclib line sync + alignment'), line) && !worthRebuilding(madeFrom('lrclib word sync'), word) && !worthRebuilding(madeFrom('lrclib word sync'), plain));
 check('rebuild: not for the listing it was built from', !worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 5}}), word));
 check('rebuild: for that one again once it\'s edited, if it has as much', worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 6}}), line, true) && !worthRebuilding(madeFrom('lrclib line sync + alignment', {lrclib: {id: 7}}), plain, true) && !worthRebuilding(madeFrom('lrclib word sync', {lrclib: {id: 5}}), word, true));
+const missed = madeFrom('lrclib plain lyrics + forced alignment', {lrclib: {id: 7}, unmatched: {matched: 3, words: 90}});
+check('rebuild: lyrics that couldn\'t be timed, only once there\'s another text', !worthRebuilding(missed, plain, false) && worthRebuilding(missed, plain, true) && worthRebuilding(missed, {...plain, id: 8}, true) && !worthRebuilding(missed, null, true));
 check('rebuild: an instrumental stays one', !worthRebuilding(madeFrom('', {instrumental: true}), word) && !worthRebuilding(madeFrom(null), {...line, instrumental: true}));
 check('asks again: nothing to show, or our own timing', worthAskingAgain(madeFrom(null)) && worthAskingAgain(madeFrom('lrclib line sync + alignment')));
 check('asks again: not with word timing from lrclib, or for an instrumental', !worthAskingAgain(madeFrom('lrclib word sync')) && !worthAskingAgain(madeFrom('', {instrumental: true})));
@@ -264,6 +266,15 @@ await says('no beats', comingUp(twoIs(aligned, ['words', 'analysis'], id2)), 'Wo
 await says('no beats, and the rest are done', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), sidecars: [twoIs(aligned, ['words', 'analysis'], id2).sidecars[0], {...sidecar('T', 'one', 100, aligned, {match: {lrclib: {id: 1}}}), stages: all}]}), 'Word synced here', 'Timing may be off where it\'s yellow · Up next: beats');
 await says('better lyrics', comingUp(twoIs({origin: 'lrclib plain lyrics + alignment'}, all)), 'Publish this timing', 'Coming up: better lyrics · 1 song ahead of it');
 await says('no lyrics anywhere, and no beats', comingUp({...twoIs({}, ['words', 'analysis'], {lyrics: {}}), walks: walkT(inLine.walks[0].songs[0], listing(2, 'T', 'an album', 'two', 100, {synced: false, plain: false}))}), 'No lyrics found', 'Prepared, with no lyrics · Coming up: beats · 1 song ahead of it');
+// tsubi club's THE THIRD EYE: words in romanized Japanese, next to a card that said it had no lyrics.
+const plainTwo = listing(2, 'T', 'an album', 'two', 100, {synced: false}), tried = sourceHash({plainLyrics: 'words of two 2'});
+const missedTwo = (unmatched, one = plainTwo) => ({...twoIs({}, all, {lyrics: {}, ...id2}), walks: walkT(inLine.walks[0].songs[0], one), sidecars: [{...sidecar('T', 'two', 100, {}, {lyrics: {}, ...id2}), stages: all, unmatched}]});
+const few = {reason: 'too few words matched the singing', made_by: {origin: 'lrclib plain lyrics + forced alignment', source: tried, lyric_words: 90, matched: 3}};
+await says('lyrics that couldn\'t be timed say so, and how few matched', comingUp(missedTwo(few)), 'Couldn\'t time the lyrics', 'Only 3 of the 90 words matched the singing, so they show without timing. Swell tries again when the lyrics change on lrclib');
+await says('they\'re tried again when the text changes', comingUp(missedTwo(few, {...plainTwo, words: 'other words'})), 'Coming up', '1 song ahead of it · Plain lyrics on lrclib');
+await says('and once when it isn\'t known which text was tried', comingUp(missedTwo({reason: 'no words timed'})), 'Coming up', '1 song ahead of it · Plain lyrics on lrclib');
+await says('no promise to try again for an artist who isn\'t listed', comingUp({...missedTwo(few), listed: [], plays: {T: 3}, preparing: false}), 'Couldn\'t time the lyrics', 'Only 3 of the 90 words matched the singing, so they show without timing');
+await says('prepared before lrclib had them, and nothing\'s coming', comingUp({...twoIs({}, all, {lyrics: {}}), listed: [], plays: {T: 3}, preparing: false}), 'Line synced on lrclib', 'Prepared before lrclib had these lyrics. Add the artist in Settings to time them');
 const offBy = (extra, stages = all) => twoIs({...aligned, offset: -1.9}, stages, {match: {...id2.match, audio_s: 102, ...extra}});
 await says('made from the wrong upload', comingUp(offBy({})), 'Word synced here', 'Timing may be off where it\'s yellow · Coming up: a closer upload · 1 song ahead of it');
 await says('made from the closest upload there is', comingUp(offBy({youtube: {closest: true}})), 'Word synced here', 'Timing may be off where it\'s yellow');

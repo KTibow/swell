@@ -95,7 +95,7 @@ async function unfinished(sidecars, store, c) {
     const sampleIndex = !!await readJson(dataDir('sample-index', 'manifest.json'), c);
     for (const s of sidecars) {
         const record = await recordFor(store, s, c);
-        const better = !runsPastEnd(record) && worthRebuilding(s, record, !!record && !!s.source && s.source !== sourceHash(record));
+        const better = !runsPastEnd(record) && worthRebuilding(s, record, !!record && (!!s.source || !!s.unmatched) && s.source !== sourceHash(record));
         // Made from the wrong upload: all of it again, from one that's found by the listing's length.
         if (s.wrongCut) {
             const {video, ...song} = again(s);

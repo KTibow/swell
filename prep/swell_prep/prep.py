@@ -463,7 +463,13 @@ def _write_sidecar(path, doc, only=None):
     that says what happened, because a missing one means something went wrong. only: just these stages, of a song that's already there. Docs: SIDECAR.md."""
     made_by = dict(doc.get("made_by", {}))
     timing = {k: made_by.pop(k) for k in ("origin", "source", "ends", "lyric_words", "matched", "sung_lines", "unsure", "heard") if k in made_by}
-    words = {"state": "done", "lyrics": doc["lyrics"], "made_by": timing} if "lyrics" in doc else {"state": "none", "reason": "no words timed" if timing else "no lyrics to time"}
+    if "lyrics" in doc:
+        words = {"state": "done", "lyrics": doc["lyrics"], "made_by": timing}
+    elif timing:
+        # Which text was tried and how little of it matched, so the Songs page can say so, and it's tried again when the text changes.
+        words = {"state": "none", "reason": "too few words matched the singing", "made_by": {k: v for k, v in timing.items() if k in ("origin", "source", "lyric_words", "matched")}}
+    else:
+        words = {"state": "none", "reason": "no lyrics to time"}
     analysis = {"state": "done", "analysis": doc.get("analysis")}
     found = {"state": "done", "samples": doc["samples"]} if "samples" in doc else {"state": "none", "reason": "no sample index, or it failed"}
     beats = doc.get("beats") or {"state": "none", "reason": "nobody looked"}

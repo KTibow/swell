@@ -172,6 +172,10 @@ for record in (None, {}, {"plainLyrics": " "}):
     out = p._process("A", "Wordless", 0, "a.opus", record, os.path.join(d, "swell", "tracks", "wordless.json"), d, {"t0": 0})
     stage = lambda s: json.load(open(prep_mod.stage_path(s, out["path"])))
     eq(f"no lyrics ({record}): none made up, and the rest is there", (stage("words"), stage("analysis")["state"], out["lines"], "origin" in out), ({"state": "none", "reason": "no lyrics to time"}, "done", None, False))
+p._time_words = lambda wav, lines, loud, stamped=True: (None, {"lyric_words": 90, "matched": 3, "sung_lines": 2, "unsure": [[1, 2]]})
+out = p._process("A", "Unmatched", 0, "a.opus", {"plainLyrics": "words"}, os.path.join(d, "swell", "tracks", "unmatched.json"), d, {"t0": 0})
+eq("lyrics that couldn't be timed: which, and how few of the words matched", stage("words"), {"state": "none", "reason": "too few words matched the singing",
+    "made_by": {"origin": "lrclib plain lyrics + forced alignment", "source": prep_mod.source_hash({"plainLyrics": "words"}), "lyric_words": 90, "matched": 3}})
 separate.load_audio, separate.separate = real_sep
 # The index comes with the first search, from its own repo's release.
 import hashlib, io, tarfile, urllib.error

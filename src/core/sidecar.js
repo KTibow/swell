@@ -20,6 +20,10 @@ export async function readSidecar(path, cancellable = null, {analysis = true} = 
     const done = parts.filter(x => x && (x.state ?? 'done') === 'done');
     const doc = Object.assign({}, core, ...done);
     doc.made_by = Object.assign({}, core.made_by, ...done.map(x => x.made_by));
+    // There were lyrics, and too few of their words matched the singing to time them. "no words timed" is from before it was noted how few.
+    const words = parts[stages.indexOf('words')];
+    if (words?.state === 'none' && (words.made_by || words.reason === 'no words timed'))
+        Object.assign(doc, {unmatched: true, made_by: {...doc.made_by, ...words.made_by}});
     delete doc.state;
     // Prep used to write down what its speech model heard when lrclib had nothing. Too much of it was wrong to show, so those songs have no lyrics.
     if (/^transcribed/.test(doc.made_by.origin ?? '')) {
