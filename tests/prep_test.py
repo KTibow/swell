@@ -412,6 +412,19 @@ for order in ("{start}{words}", "{words}{start}"):
     lines, times = redone(by_hand([("so ", 9000), ("now", 10000)], order))
     eq("words timed by hand keep their starts, and end when the voice does", (ran, lines, [round(b, 1) for _, b in times]),
        (["separated"], [[("I'd ", 1), ("go", 2)], [("so ", 9), ("now", 10)]], [2, 3, 10, 11]))
+wrapped = """lines:
+- text: x
+  words:
+  - text: "run\\
+      ning "
+    start_ms: 1000
+  - text: 'out
+      now '
+    start_ms: 2000
+  - text: "a\\ b"
+    start_ms: 3000
+"""
+eq("a word that wraps onto a second line", [l["words"] for l in prep_mod.hand_words(wrapped)], [["running ", "out now ", "a b"]])
 real_time, asked, clearer = p._time_words, [], True
 p._time_words = lambda wav, lines, loud: (asked.extend(l["t"] for l in lines) or [dict(l, better=clearer, words=[{"t": 9.2, "end": 9.5}, {"t": 9.5, "end": 10.1}, {"t": 10.1, "end": 11}]) for l in lines], {})
 for order in ("{start}{words}", "{words}{start}"):

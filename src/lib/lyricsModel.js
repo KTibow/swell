@@ -293,8 +293,11 @@ export function parseYamlSubset(src) {
         if (rest[0] === '&' || rest[0] === '*' || rest[0] === '!')
             throw new Error('anchors and tags are not supported');
         // A long value can wrap onto more-indented lines, and YAML reads those as one line with spaces.
-        for (skip(); pos < rows.length && rows[pos].indent > indent; pos++, skip())
-            rest += ` ${rows[pos].text.trim()}`;
+        // In double quotes, a backslash at the end of a line means there's no space.
+        for (skip(); pos < rows.length && rows[pos].indent > indent; pos++, skip()) {
+            const more = rows[pos].text.trim();
+            rest = rest[0] === '"' && /(^|[^\\])(\\\\)*\\$/.test(rest) ? rest.slice(0, -1) + more : `${rest} ${more}`;
+        }
         return scalar(rest);
     }
 

@@ -74,6 +74,7 @@ eq('lf rejects garbage', parseLyricsfile('{{{not yaml'), null);
     const got = parseLyricsfile(lf, 9000);
     eq('yaml: a wrapped line keeps the song after it', got.lines.map(l => l.text), ['one', 'a long line that wraps onto the next', 'three']);
     eq('yaml: wrapped in quotes', parseYamlSubset('a: "one\n  two"\nb: 1\n'), {a: 'one two', b: 1});
+    eq('yaml: wrapped inside a word', parseYamlSubset('a: "run\\\n  ning "\nb: 1\n'), {a: 'running ', b: 1});
     let threw = false;
     try {
         parseYamlSubset('a: 1\n- b\n');

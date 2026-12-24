@@ -115,6 +115,17 @@ def word_times(lyrics):
 HOLE = 4.0      # seconds from a word to the next in its line: past that, the file may have slipped, and the line is checked
 
 
+def _said(value):
+    """The text a YAML value stands for. Wrapped lines are one with spaces between, or without when a line ends in a backslash."""
+    s = re.sub(r"\s*\n\s*", " ", re.sub(r"\\\n\s*", "", value) if value[:1] == '"' else value).strip()
+    if s[:1] == "'":
+        return s[1:s.rindex("'")].replace("''", "'")
+    if s[:1] != '"':
+        return s
+    # YAML has escapes that JSON doesn't.
+    return json.loads(re.sub(r"\\(.)", lambda m: m[0] if m[1] in '"\\/bfnrtu' else "\\u00" if m[1] == "x" else m[1], s[:s.rindex('"') + 1]))
+
+
 def hand_words(text):
     """The lines of a Lyricsfile that has word times: [{t, end, words, starts, slipped, row, rows}].
     row: where its start is written. rows: that per word, how far in it is, and whether it says when it ends."""
@@ -131,8 +142,8 @@ def hand_words(text):
         out[-1]["row"] = (base + row.start(1), base + row.end(1)) if row else out[-1]["row"]
         start = re.search(r"^[ -]*start_ms: *(\d+)", item[0], re.M)
         if into > deep + 2 and start:
-            said = re.search(r"^[ -]*text: *(.*)", item[0], re.M)[1].strip()
-            out[-1]["words"].append(said[1:-1].replace("''", "'") if said[:1] == "'" else json.loads(said) if said[:1] == '"' else said)
+            # A long word can wrap onto more-indented lines.
+            out[-1]["words"].append(_said(re.search(rf"^[ -]*text: *(.*(?:\n {{{into + 1},}}.*)*)", item[0], re.M)[1]))
             out[-1]["starts"].append(int(start[1]) / 1000)
             out[-1]["rows"].append((base + start.start(1), base + start.end(1), into, bool(re.search(rf"^ {{{into}}}end_ms:", item[0], re.M))))
     out = [l for l in out if l["words"]]
