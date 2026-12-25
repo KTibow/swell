@@ -303,6 +303,34 @@ const loop = new GLib.MainLoop(null, false);
             await writeJson(idx('70.json'), {...entry, was: {...entry.was, at: Date.now() - 8 * REVALIDATE_MS}});
             eq('played: a week on, it was put back on purpose', (await play(ok(at(1500)))).slice(0, 2), [[1700, 1500], 1]);
         }
+        // The same without preparing it: what's saved shows at once, and lrclib is asked once a day whether there's better.
+        {
+            const {REVALIDATE_MS} = await import('../src/core/lyrics.js');
+            const t = track('Saved', 'Cloud', 265), store = new LyricsStore(), own = cacheDir('idx', sha256('cloud\nsaved\n'), 'asked.json');
+            const line = rec('Saved (ft. Rain)', 'Cloud', 265, {id: 80, albumName: 'Album'});
+            const at = ms => ({...rec('Saved', 'Cloud', 265, {id: 81, albumName: 'Album'}), hasWordSync: true, lyricsfile: lyricsfile.replace('1500', String(ms))});
+            await store.putRecord(line);
+            const play = async (answer, days = 2) => {
+                if (days)
+                    await writeJson(own, {at: Date.now() - days * REVALIDATE_MS});
+                const client = new FakeClient(path => path === '/get' ? {kind: 'ok', json: answer[0] ?? null} : {kind: 'ok', json: answer});
+                const svc = new LyricsService(client, store), shown = [];
+                svc.fetch(t, m => shown.push(m.words ? m.lines[0].words[1].t : 'line'));
+                for (let i = 0; i < 200 && (!shown.length || svc.revalidating); i++) {
+                    await new Promise(r => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5, () => {
+                        r();
+                        return GLib.SOURCE_REMOVE;
+                    }));
+                }
+                return [shown, client.calls.length > 0];
+            };
+            eq('saved: asked today, so nothing is', await play([at(1500)], 0.5), [['line'], false]);
+            eq('saved: nothing better changes nothing', await play([line]), [['line'], true]);
+            eq('saved: and that was today\'s ask', await play([at(1500)], 0), [['line'], false]);
+            eq('saved: another listing got word timing', await play([line, at(1500)]), [['line', 1500], true]);
+            eq('saved: which is what shows from then on', await play([at(1600)], 0), [[1500], false]);
+            eq('saved: an edit of it is taken', await play([at(1600)]), [[1500, 1600], true]);
+        }
         // Stale-while-revalidate: a played prepared song asks lrclib at most once a day, quietly, and takes hand timing.
         {
             const {LyricsService: Svc} = await import('../src/core/lyrics.js');

@@ -150,8 +150,8 @@ lyrics, then asks lrclib, starting with an exact lookup and going on to looser s
 - **YouTube-style names** work: `Artist - Title (Official Video)` under a channel's name, `Artist - Topic`, `ArtistVEVO`.
 - **Uploads under a channel's name** count too, when the title says who it's by: "LIZOT - On The Move" from "Diversity". A title
   that only matches someone else's song doesn't.
-- **Saved for next time.** Lyrics are kept in `~/.cache/swell`, so playing a song again makes no request, except that a
-  prepared song's timing is checked for edits at most once a day. That lrclib has nothing is remembered for 3 days.
+- **Saved for next time.** Lyrics are kept in `~/.cache/swell`, so playing a song again shows them right away. At most once a
+  day per song, it then asks lrclib whether there's better or edited timing. That lrclib has nothing is remembered for 3 days.
 - **In the card,** backing vocals in parentheses are dimmer, and lines that repeat are treated as the chorus and set larger.
 
 ### Lyrics for your artists
@@ -420,7 +420,7 @@ Beyond that:
 
 | Contacts | When | What it sends |
 |---|---|---|
-| lrclib.net | You play a song whose lyrics aren't saved | Its artist, title, album and length, and that it's Swell asking |
+| lrclib.net | You play a song whose lyrics aren't saved, or were last asked about over a day ago | Its artist, title, album and length, and that it's Swell asking |
 | Wherever the cover is | Your player gives a web address for the cover, as Spotify does. Firefox and Chromium give files instead | Only the request for the picture, once per cover |
 
 **Once you list artists or open the Songs page:**
