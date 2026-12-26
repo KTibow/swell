@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A real-shaped library for looking at the song index: sidecars, artist walks, what was asked for and failures. Prints the artist list as JSON.
-Usage: song-index-fixture.py DATA_ROOT CACHE_ROOT [real|long|empty|timing]"""
-import base64, hashlib, json, os, random, subprocess, sys, unicodedata, re
+Usage: song-index-fixture.py DATA_ROOT CACHE_ROOT [real|long|empty|timing|find]"""
+import base64, hashlib, json, os, random, subprocess, sys, time, unicodedata, re
 data, cache = sys.argv[1], sys.argv[2]
 mode = sys.argv[3] if len(sys.argv) > 3 else "real"
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -86,6 +86,28 @@ if mode == "long":
             for t in range(r.randrange(3, 14)):
                 songs.append(L(100000 + ni * 1000 + al * 50 + t, n, f"Album {al + 1}", f"Song {al}-{t}", 120 + t * 7, word=r.random() < .1, synced=r.random() < .7))
         walk(n, songs)
+    print(json.dumps(names))
+    sys.exit(0)
+
+if mode == "find":
+    # Fifteen artists with 260 songs each, all of them on releases, and one song to look for near the end of one of them.
+    r = random.Random(7)
+    first = "Velvet Paper Neon Quiet Glass Hollow Static Lunar Marble Cedar Ember Salt Violet Silver Golden".split()
+    second = "Tide Hours Foxes Parade Motel Choir Kids Machine Ghosts Harbor Avenue Signal Season Garden Window".split()
+    names = [f"{a} {b}" for a, b in zip(first, r.sample(second, 15))]
+    os.makedirs(f"{cache}/swell/albums", exist_ok=True)
+    for ni, n in enumerate(names):
+        songs, releases = [], []
+        for al in range(20):
+            tracks = []
+            for t in range(13):
+                title = "Kerosene Lantern" if (ni, al, t) == (12, 17, 6) else f"{r.choice(first)} {r.choice(second)} {al * 13 + t + 1}"
+                tracks.append({"n": t + 1, "disc": 1, "title": title, "duration": 150 + t * 7})
+                songs.append(L(200000 + ni * 1000 + al * 13 + t, n, f"{r.choice(first)} {al + 1}", title, 150 + t * 7, word=r.random() < .4, synced=r.random() < .8))
+            releases.append({"title": f"{r.choice(second)} {al + 1}", "type": "album", "year": 2026 - al, "tracks": tracks})
+        walk(n, songs)
+        with open(f"{cache}/swell/albums/{hashlib.sha256(norm(n).encode()).hexdigest()}.json", "w") as f:
+            json.dump({"at": time.time() * 1000, "artist": n, "ranked": True, "releases": releases}, f)
     print(json.dumps(names))
     sys.exit(0)
 

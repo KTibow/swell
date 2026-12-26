@@ -1,5 +1,6 @@
 #!/bin/bash
-# The song index in the real preferences window: dev/rig.sh -- dev/scn-songs.sh OUT_DIR [real|long|empty|timing] [dark]
+# The song index in the real preferences window: dev/rig.sh -- dev/scn-songs.sh OUT_DIR [real|long|empty|timing|find] [dark]
+# SWELL_LRCLIB_URL=http://127.0.0.1:9 keeps the made-up artists from being looked for on lrclib.
 . "$REPO/dev/scene.sh"
 OUT=$1; mkdir -p "$OUT"; MODE=${2:-real}; SCHEME=${3:-}
 rm -rf "$XDG_DATA_HOME/swell" "$XDG_CACHE_HOME/swell"
@@ -67,6 +68,18 @@ if [ "$MODE" = long ]; then
   for n in 1 2 3 4; do ev "for (let i = 0; i < 6; i++) swellDev.scrollDown()" >/dev/null; sleep 0.5; done
   sleep 1; click $((WX + 110)) $((WY + 340)) 3
   "$REPO/dev/shot.sh" "$OUT/index-long2.png"
+fi
+if [ "$MODE" = find ]; then
+  type_in() { for ((i = 0; i < ${#1}; i++)); do ev "swellDev.key($(printf '%d' "'${1:i:1}"))" >/dev/null; sleep 0.12; done; }
+  # A list that's been scrolled, a letter, the box emptied again, then a song by someone else, and nothing.
+  sleep 4; ev "swellDev.move($((WX + 620)),$((WY + 400)))" >/dev/null; sleep 0.5
+  ev "for (let i = 0; i < 12; i++) swellDev.scrollDown()" >/dev/null; sleep 2
+  "$REPO/dev/shot.sh" "$OUT/find-0-scrolled$SCHEME.png"
+  click $((WX + 110)) $((WY + 70)) 0.5
+  type_in v; sleep 1.5; "$REPO/dev/shot.sh" "$OUT/find-1-letter$SCHEME.png"
+  ev "swellDev.key(0xff08)" >/dev/null; sleep 2; "$REPO/dev/shot.sh" "$OUT/find-2-cleared$SCHEME.png"
+  type_in "kerosenelan"; sleep 7; "$REPO/dev/shot.sh" "$OUT/find-3-song$SCHEME.png"
+  type_in "zz"; sleep 1.5; "$REPO/dev/shot.sh" "$OUT/find-4-nothing$SCHEME.png"
 fi
 journalctl --user -n0 >/dev/null 2>&1
 tail -5 "$RIG/logs/shell.log" 2>/dev/null | cut -c1-200

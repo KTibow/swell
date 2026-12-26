@@ -195,6 +195,16 @@ check('order: lrclib\'s listing goes on the track', eSongs[0].record?.id === 2);
 check('order: another length is another song', artistSongs('E', releases, [orderRec(9, 'one', {duration: 250})], [], 50).some(s => s.record?.id === 9 && s.duration === 250));
 const within = (records, limit) => artistSongs('E', releases, records, [], limit).map(s => s.why ?? 'in').join();
 check('order: the limit counts the discography, and doesn\'t cut it', within([orderRec(1, 'x'), orderRec(2, 'y')], 4) === 'in,in,in,in,over' && within([orderRec(1, 'x')], 1) === 'in,in,in,over');
+const listings = n => ({names: Array.from({length: n}, () => ({artist: 'E', title: 'x'}))});
+const past = (title, n, more = {}) => orderRec(1, title, {song: listings(n), ...more});
+const pastLimit = (...records) => artistSongs('E', releases, records, [], 3).filter(s => !s.on.E && !s.why && !s.unconfirmed).map(s => `${s.title} ${s.duration}`).join();
+check('order: past the limit, an original three listings agree on', pastLimit(past('x', 3)) === 'x 200' && pastLimit(past('x', 2)) === '');
+check('order: past the limit, only with timed lyrics', pastLimit(past('x', 9, {syncedLyrics: null, plainLyrics: 'x'})) === '');
+check('order: past the limit, no other versions', pastLimit(past('x (Remix)', 9, {tier: 2})) === '' && pastLimit(past('x (feat. Y) - Z Remix', 9)) === '' && pastLimit(past('x – Live edit', 9)) === '' && pastLimit(past('Long Live the Mix', 9)) !== '');
+check('order: past the limit, no released song at another length', pastLimit(past('one', 9, {duration: 250})) === '');
+const atLengths = (...cuts) => cuts.map(([duration, n], i) => orderRec(i + 1, 'x', {duration, song: listings(n)}));
+check('order: of several lengths, the one most listings have', pastLimit(...atLengths([222, 1], [229, 11], [235, 1])) === 'x 229' && pastLimit(...atLengths([250, 3], [229, 4])) === 'x 229');
+check('order: two lengths nobody agrees on are both rows', artistSongs('E', releases, atLengths([222, 1], [250, 1]), [], 50).filter(s => s.title === 'x' && !s.unconfirmed).length === 2);
 check('order: the limit keeps originals over better-synced remixes', artistSongs('E', [], [orderRec(1, 'r (Remix)', {hasWordSync: true, lyricsfile: 'y'}), orderRec(2, 'plain', {syncedLyrics: null, plainLyrics: 'x'})], [], 1)[0].title === 'plain');
 const popular = artistSongs('E', [{...releases[0], tracks: releases[0].tracks.map(t => ({...t, rank: {one: 10, two: 90, 'three (Remix)': 500}[t.title]}))}], [orderRec(1, 'only here')], [], 50);
 check('order: the popular one first, but no remix ahead of an original', popular.map(s => s.title).join() === 'two,one,only here,three (Remix)', popular.map(s => s.title).join());
@@ -220,6 +230,28 @@ check('rebuild: lyrics that couldn\'t be timed, only once there\'s another text'
 check('rebuild: an instrumental stays one', !worthRebuilding(madeFrom('', {instrumental: true}), word) && !worthRebuilding(madeFrom(null), {...line, instrumental: true}));
 check('asks again: nothing to show, or our own timing', worthAskingAgain(madeFrom(null)) && worthAskingAgain(madeFrom('lrclib line sync + alignment')));
 check('asks again: not with word timing from lrclib, or for an instrumental', !worthAskingAgain(madeFrom('lrclib word sync')) && !worthAskingAgain(madeFrom('', {instrumental: true})));
+
+// The box on the Songs page: artists by name, and songs by title or credit.
+const {findSongs} = await import('../src/lib/songIndex.js');
+const shelf = (name, ...albums) => ({name, count: albums.flat().length, albums: albums.map((songs, i) => ({name: `LP ${i}`, songs}))});
+const one = (title, artist, listing = null) => ({title, artist, listing});
+const shelves = [
+    shelf('Disphing', [one('href - inertia', 'Disphing'), one('100%', 'Disphing, Tanger')], [one('Hollow Lantern', 'Disphing')]),
+    shelf('Mira Ost', [one('Harbour', 'Mira Ost')], [one('Déjà Vu!', 'Mira Ost', {title: '花火 (Hanabi)', artist: 'Mira Ost feat. Sia Marrow'})]),
+    shelf('Tanger', [one('BAD NUMBER!', 'Tanger'), one('!!!', 'Tanger')]),
+];
+const finds = text => findSongs(shelves, text).map(a => `${a.name}: ${a.albums.flatMap(g => g.songs.map(s => s.title)).join(', ')} (${a.count})`).join(' / ');
+check('find: nothing typed is everything', findSongs(shelves, '') === shelves && findSongs(shelves, '  ') === shelves);
+check('find: a song brings up its artist, with only that song and its album', finds('hollowlantern') === 'Disphing: Hollow Lantern (1)' && findSongs(shelves, 'lantern')[0].albums.map(g => g.name).join() === 'LP 1', finds('hollowlantern'));
+check('find: an artist\'s name brings all their songs, and what they\'re credited on', finds('tang') === 'Disphing: 100% (1) / Tanger: BAD NUMBER!, !!! (2)' && findSongs(shelves, 'tang').map(a => !!a.named).join() === 'false,true', finds('tang'));
+check('find: whatever the case, accents, spaces and punctuation', finds('deja vu') === 'Mira Ost: Déjà Vu! (1)' && finds('bad-number') === 'Tanger: BAD NUMBER! (1)' && finds('Mira Ost Harbour') === 'Mira Ost: Harbour (1)');
+check('find: by what lrclib calls it too, which is what its card says', finds('花火') === 'Mira Ost: Déjà Vu! (1)' && finds('sia marrow') === 'Mira Ost: Déjà Vu! (1)');
+check('find: a title that\'s all punctuation', finds('!!!') === 'Tanger: !!! (1)', finds('!!!'));
+check('find: nothing by that name', finds('zzz') === '');
+const crowd = Array.from({length: 15}, (x, a) => shelf(`Artist ${a}`, Array.from({length: 260}, (y, i) => one(`Song number ${i} (Extended Mix)`, `Artist ${a}`, {title: `Song number ${i}`, artist: `Artist ${a}`}))));
+const began = Date.now();
+const inCrowd = ['s', 'so', 'number 25'].map(t => findSongs(crowd, t).length).join();
+check('find: 3900 songs, fast enough to type', inCrowd === '15,15,15' && (Date.now() - began) / 3 < 150, `${Math.round((Date.now() - began) / 3)} ms a search`);
 
 // A store dropping a track: the prepared song keeps its row, and an unprepared one with no listing is gone.
 const stores = tracks => [{title: 'Dropped', type: 'album', year: 2020, tracks}];
@@ -283,7 +315,7 @@ await says('nothing missing', comingUp(twoIs(aligned, all, id2)), 'Word synced h
 await says('a part being done', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), status: {state: 'working', song: {artist: 'T', title: 'two', duration: 100}, stage: 'finding beats'}}), 'Word synced here', 'Timing may be off where it\'s yellow · Preparing its beats (finding beats)');
 await says('a part that failed', comingUp({...twoIs(aligned, ['words', 'analysis'], id2), failed: [{artist: 'T', title: 'two', duration: 100, reason: 'broke'}]}), 'Word synced here', 'Timing may be off where it\'s yellow · Failed on its beats: broke');
 const three = more => ({walks: walkT(...inLine.walks[0].songs, listing(3, 'T', 'elsewhere', 'three', 100, more))});
-await says('past the limit', comingUp({...three(), limit: 2}, 'three'), 'Line synced on lrclib', 'Not coming: past the 50 songs Swell prepares for one artist');
+await says('past the limit', comingUp({...three(), limit: 2}, 'three'), 'Line synced on lrclib', 'Not coming: Deezer and Apple don\'t have it, and this artist has 50 songs without it');
 await says('words that run past the end', comingUp(three({starts: '02:30.00'}), 'three'), 'Line synced on lrclib', 'Not coming: lrclib\'s words for it run past its end, so the length there is wrong');
 await says('only ever played', comingUp({...inLine, played: {a: {artist: 'T', title: 'live thing', length: 90}}, missed: [{artist: 'T', title: 'live thing', duration: 90}]}, 'live thing'), 'No lyrics found',
     'Not coming by itself: Deezer, Apple and lrclib don\'t list it for this artist. Play it for 30 s with Prepare songs I play on');

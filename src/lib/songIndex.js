@@ -138,6 +138,26 @@ export function buildSongIndex(data) {
     return {artists};
 }
 
+// No case, accents, spaces or punctuation, so "bad number" finds "BAD NUMBER!" and "hollow heart" finds "Hollowheart".
+const bare = s => normalize(s).normalize('NFD').replace(/[\p{M}\s]+/gu, '');
+
+// The artists that what's typed in the search box is about: with all their songs if it's in the name, or else with only the songs it's in the title or credit of.
+// count is how many that is, and named says which it was. With nothing typed it's everyone.
+export function findSongs(artists, text) {
+    const typed = String(text ?? '').trim().toLowerCase(), wanted = bare(typed);
+    if (!typed)
+        return artists;
+    // A search for "!!!" has nothing left of it, so that's looked for as it is.
+    const has = s => (wanted ? bare(s).includes(wanted) : s.toLowerCase().includes(typed));
+    const isIt = ({title, artist, listing}) => has(`${artist} ${title}`) || (!!listing && has(`${listing.artist} ${listing.title}`));
+    return artists.flatMap(a => {
+        if (has(a.name))
+            return [{...a, named: true}];
+        const albums = a.albums.map(g => ({...g, songs: g.songs.filter(isIt)})).filter(g => g.songs.length);
+        return albums.length ? [{...a, albums, count: albums.reduce((n, g) => n + g.songs.length, 0)}] : [];
+    });
+}
+
 function songState(song) {
     const s = song.sidecar;
     if (s && !s.unmatched && (s.hasLyrics || s.instrumental || s.origin))
@@ -421,7 +441,7 @@ export function songDetail(song, _) {
         }[song.search] ?? '';
     }
     return {
-        over: _('Not coming: past the 50 songs Swell prepares for one artist'),
+        over: _('Not coming: Deezer and Apple don\'t have it, and this artist has 50 songs without it'),
         misfit: _('Not coming: lrclib\'s words for it run past its end, so the length there is wrong'),
         played: _('Not coming by itself: Deezer, Apple and lrclib don\'t list it for this artist. Play it for 30 s with Prepare songs I play on'),
     }[song.why] ?? '';

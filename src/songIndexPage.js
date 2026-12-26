@@ -13,7 +13,7 @@ import {helperOutput} from './core/io.js';
 import {hasAsks, rememberAsk} from './core/prepWork.js';
 import {readSidecar} from './core/sidecar.js';
 import {SongIndexData, songIndexMark} from './core/songIndexData.js';
-import {ASKED_GRACE_MS, buildSongIndex, clock, hitEvidence, lrclibName, sidecarLrc, songChip, songDetail, songLinks, songStrip, sortedHits, verdictWord} from './lib/songIndex.js';
+import {ASKED_GRACE_MS, buildSongIndex, clock, findSongs, hitEvidence, lrclibName, sidecarLrc, songChip, songDetail, songLinks, songStrip, sortedHits, verdictWord} from './lib/songIndex.js';
 
 const POLL_S = 5;
 // Publishing takes a minute or two, so a click is asked about soon after it and then every so often, while this page is open.
@@ -179,6 +179,9 @@ export class SongIndexPage {
         this.selected = null;
         this.mark = null;
         this.askedFor = new Set();
+        this.found = [];
+        // This artist's cards by song, so that typing only makes the ones that aren't there yet.
+        this.cards = new Map();
         loadCss();
         this._build();
     }
@@ -197,14 +200,15 @@ export class SongIndexPage {
         view.set_content(this.body);
 
         const side = this.side = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, width_request: 230, hexpand: false});
-        this.filter = new Gtk.SearchEntry({placeholder_text: _('Find an artist'), margin_start: 8, margin_end: 8, margin_top: 8, margin_bottom: 4});
+        this.filter = new Gtk.SearchEntry({placeholder_text: _('Find an artist or song'), margin_start: 8, margin_end: 8, margin_top: 8, margin_bottom: 4});
         side.append(this.filter);
         this.tabs = new Gtk.ListBox({css_classes: ['navigation-sidebar'], selection_mode: Gtk.SelectionMode.SINGLE});
-        this.tabs.set_filter_func(row => row._name.toLowerCase().includes(this.filter.text.toLowerCase()));
-        this.filter.connect('search-changed', () => this.tabs.invalidate_filter());
+        this.tabs.set_filter_func(row => this.found.some(a => a.name === row._name));
+        this.filter.connect('search-changed', () => this._search());
         this.tabs.connect('row-selected', (l, row) => {
             if (row && row._name !== this.selected) {
                 this.selected = row._name;
+                this.cards.clear();
                 this._showArtist();
             }
         });
@@ -276,7 +280,7 @@ export class SongIndexPage {
     // Songs lrclib hasn't been asked about get asked about now, not at the next check hours from now. Once each: if that didn't settle one, the page says so.
     async _read() {
         this.raw = {...await this.data.load(), asked: this.askedAt};
-        this.index = buildSongIndex(this.raw);
+        this._sort();
         const fresh = this.index.artists.flatMap(a => a.waiting).filter(s => !this.askedFor.has(s));
         if (!fresh.length || this.raw.run?.paused)
             return;
@@ -289,7 +293,59 @@ export class SongIndexPage {
         setTimeout(() => {
             this.mark = null;
         }, ASKED_GRACE_MS);
+        this._sort();
+    }
+
+    _sort() {
         this.index = buildSongIndex(this.raw);
+        this.found = findSongs(this.index.artists, this.filter.text);
+    }
+
+    // Stays on the artist who's open for as long as they have a match, and then goes to one who does, an artist's name before a song's. With no match it stays too.
+    _searchPick() {
+        const {found} = this;
+        return found.find(a => a.name === this.selected) ?? found.find(a => a.named) ?? found[0] ?? this.index.artists.find(a => a.name === this.selected) ?? this.index.artists[0];
+    }
+
+    _search() {
+        if (!this.index?.artists.length)
+            return;
+        const text = this.filter.text.trim();
+        // Back where the list was, once the box is empty again.
+        if (text && !this.before)
+            this.before = {name: this.selected, at: this.content.vadjustment.value};
+        this.found = findSongs(this.index.artists, text);
+        this.tabs.invalidate_filter();
+        this._updateRows();
+        const {name} = this._searchPick(), songs = this._songsShown();
+        if (name !== this.selected)
+            this.tabs.select_row(this._rowOf(name));
+        else if (!songs.length || songs.length !== this.shown.length || songs.some((s, i) => s !== this.shown[i]))
+            this._showArtist();
+        if (!text) {
+            if (this.before?.name === this.selected)
+                this._scrollTo(this.before.at);
+            this.before = null;
+        }
+    }
+
+    _songsShown() {
+        return this.found.find(a => a.name === this.selected)?.albums.flatMap(a => a.songs) ?? [];
+    }
+
+    // Once what was just put there has been laid out.
+    _scrollTo(at) {
+        GLib.idle_add(GLib.PRIORITY_LOW, () => {
+            this.content.vadjustment.value = at;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _rowOf(name) {
+        let row = this.tabs.get_first_child();
+        while (row && row._name !== name)
+            row = row.get_next_sibling();
+        return row;
     }
 
     // The tab on screen redraws. Any other only needs its row to catch up, or the page would jump around while reading.
@@ -308,7 +364,7 @@ export class SongIndexPage {
 
     _updateRows() {
         for (let row = this.tabs.get_first_child(); row; row = row.get_next_sibling()) {
-            const a = this.index.artists.find(x => x.name === row._name);
+            const a = this.found.find(x => x.name === row._name);
             if (!a)
                 continue;
             const busy = this._busy(a);
@@ -333,7 +389,6 @@ export class SongIndexPage {
             }));
             return;
         }
-        let pick = null;
         for (const a of artists) {
             const row = new Gtk.ListBoxRow();
             row._name = a.name;
@@ -345,28 +400,27 @@ export class SongIndexPage {
             box.append(row._spinner);
             row.set_child(box);
             this.tabs.append(row);
-            if (a.name === this.selected)
-                pick = row;
         }
         this._updateRows();
-        pick ??= this.tabs.get_row_at_index(0);
+        this.cards.clear();
+        const pick = this._rowOf(this._searchPick().name);
         const keep = this.content.vadjustment.value;
         if (pick._name === this.selected) {
             this.tabs.select_row(pick);
             this._showArtist();
-            GLib.idle_add(GLib.PRIORITY_LOW, () => {
-                this.content.vadjustment.value = keep;
-                return GLib.SOURCE_REMOVE;
-            });
+            this._scrollTo(keep);
         } else {
             this.tabs.select_row(pick);
         }
     }
 
     _showArtist() {
-        const artist = this.index?.artists.find(a => a.name === this.selected);
-        if (!artist)
+        const artist = this.found.find(a => a.name === this.selected);
+        this.shown = this._songsShown();
+        if (!artist) {
+            this.content.set_child(new Adw.StatusPage({icon_name: 'system-search-symbolic', title: _('Nothing found'), description: _('No artist or song here goes by that.')}));
             return;
+        }
         const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 14, margin_start: 18, margin_end: 18, margin_top: 14, margin_bottom: 24});
         box.append(new Gtk.Label({label: artist.name, xalign: 0, css_classes: ['title-2'], wrap: true}));
         this.catalogs.want(artist.name, {first: true});
@@ -394,11 +448,18 @@ export class SongIndexPage {
             box.append(head);
             const list = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6});
             for (const song of album.songs)
-                list.append(this._songCard(song, artist));
+                list.append(this._cardOf(song, artist));
             box.append(list);
         }
         this.content.set_child(box);
         this.content.vadjustment.value = 0;
+    }
+
+    _cardOf(song, artist) {
+        const card = this.cards.get(song) ?? this._songCard(song, artist);
+        this.cards.set(song, card);
+        card.get_parent()?.remove(card);
+        return card;
     }
 
     _songCard(song, artist) {
