@@ -268,8 +268,9 @@ out what's next from what's on disk:
    live versions.
 4. Prepared songs that lrclib has better lyrics for now. The words are redone, and the rest stays.
 
-Every song in an artist's discography gets prepared, plus songs only lrclib or YouTube knows until the artist is at 50. If
-you take an artist off the list, their prepared songs stay.
+Every song Deezer or Apple lists for an artist gets prepared, plus songs only lrclib or YouTube knows until the artist is at
+50. Past that, an original only lrclib knows, like a bonus track, still gets prepared if it has timed lyrics and at least three
+of lrclib's listings agree on its length. If you take an artist off the list, their prepared songs stay.
 
 It pauses on battery, unless **Keep preparing on battery** is on and there's at least 30% left. It carries on while the
 screen is locked, and stops when you log out. It stops when the prepared songs reach the size cap.
@@ -373,8 +374,9 @@ separation**. `swell-prep <command> --help` lists the rest.
 ## The Songs page
 
 Settings → **Songs** has a tab per artist and every song by album, prepared or not. Artists come from your list, from what's
-been prepared, and from **Count plays** if it's on. Each song has a chip that says what state it's in. These want something
-from you:
+been prepared, and from **Count plays** if it's on. The box above the artists finds artists and songs: type part of a song's
+name, and only the songs that match are shown, with whoever they're by. Each song has a chip that says what state it's in.
+These want something from you:
 
 | Chip | Meaning |
 |---|---|

@@ -241,7 +241,7 @@ async function oldFiles() {
     check('and the page has it', await chip('Older', 'Missed') === 'Line synced on lrclib');
     const calls = lrclib.calls.length;
     await walk(lrclib, 'Older');
-    check('old files: a finished walk asks nothing more than it needs', lrclib.calls.length === calls, JSON.stringify(lrclib.calls.slice(calls)));
+    check('old files: a finished walk asks nothing more than it needs, which is what editions there are', lrclib.calls.slice(calls).map(c => c.q).join() === 'Older anniversary,Older bonus,Older edition', JSON.stringify(lrclib.calls.slice(calls)));
 
     const before = await row('Older', 'Rough');
     check('an old transcript, with nothing on lrclib: it has no lyrics', before.chip === 'No lyrics found' && before.detail === 'Prepared, with no lyrics', `${before.chip}, ${before.detail}`);
@@ -255,7 +255,35 @@ async function oldFiles() {
     const half = new FakeLrclib([rec(410, 'Half', 'Second', 'LP Two')]);
     await writeJson(walkPath('Half'), {artist: 'Half', queue: ['Half LP Two'], albums: ['lp two'], asked: 1, done: false, songs: []});
     await walk(half, 'Half');
-    check('old files: a walk stopped partway carries on', half.calls.map(c => c.q).join() === 'Half LP Two' && await chip('Half', 'Second') === 'Line synced on lrclib', JSON.stringify(half.calls));
+    check('old files: a walk stopped partway carries on', half.calls.at(-1).q === 'Half LP Two' && await chip('Half', 'Second') === 'Line synced on lrclib', JSON.stringify(half.calls));
+}
+
+// A bonus track no store lists, by an artist with over fifty songs that they do. Searching for the album finds 20 listings of the
+// others, the tour's remake of it is shorter than its own words, and its real length is one of five.
+async function bonusTrack() {
+    listArtists('Bonus');
+    const own = Array.from({length: 55}, (x, i) => `Released ${i}`);
+    await catalog('Bonus', [['LP', ...own]]);
+    const late = '[00:01.00] a\n[03:43.00] b';
+    const real = (id, title, album, duration) => rec(id, 'Bonus', title, album, duration, {syncedLyrics: `${late} ${id}`});
+    const only = [real(803, 'Extra', 'LP (Anniversary Edition)', 222), real(806, 'Extra (feat. Guest)', 'LP Anniversary Edition', 229), rec(807, 'Bonus', 'Made Up', 'LP Anniversary Edition'), real(804, 'Extra', 'Tour: Audio Remake', 210)];
+    const others = [real(805, 'Extra', 'x', 229), real(808, 'Extra', 'y', 229.3), real(809, 'Extra', 'z', 227), real(810, 'Extra', 'w', 235)];
+    const lrclib = new FakeLrclib([...own.map((t, i) => rec(700 + i, 'Bonus', t, 'LP')), ...only, ...others]);
+    // Not crowded out here, but by name only once the walk knows there's something by it.
+    const search = lrclib.search.bind(lrclib);
+    lrclib.search = async params => {
+        const found = await search(params);
+        return params.q ? {...found, json: found.json.filter(r => !others.some(o => o.id === r.id))} : found;
+    };
+    await walk(lrclib, 'Bonus');
+    const {songs} = await allSongs({artists: ['Bonus'], listed: ['Bonus'], store});
+    const named = title => songs.filter(s => s.title.startsWith(title) && !s.why && !s.unconfirmed).map(s => Math.round(s.duration)).join();
+    check('bonus track: comes past the limit, once, at the length most agree on', named('Extra') === '229', JSON.stringify(songs.filter(s => /Extra/.test(s.title)).map(s => [s.title, s.duration, s.why, s.unconfirmed])));
+    check('bonus track: one listing isn\'t enough', named('Made Up') === '' && (await row('Bonus', 'Made Up')).song.why === null && songs.find(s => s.title === 'Made Up').why === 'over');
+    check('bonus track: each asked about once', lrclib.asked('Extra') === 1 && lrclib.asked('Made Up') === 1);
+    const before = lrclib.calls.length;
+    await walk(lrclib, 'Bonus');
+    check('bonus track: and not again', lrclib.calls.length === before, JSON.stringify(lrclib.calls.slice(before)));
 }
 
 // "Not on YouTube" was about one video, or none. A play from another one says otherwise.
@@ -297,6 +325,7 @@ try {
     await crowdedOut();
     await otherLength();
     await oldFiles();
+    await bonusTrack();
     await audioTurnsUp();
     await tiesAgree();
 } catch (e) {

@@ -12,9 +12,8 @@ import {adoptWordSync, alreadyPrepared, readSidecar, sourceHash} from './sidecar
 import {mergeArtists} from '../lib/artistList.js';
 import {artistsMatch, cleanArtist, normalize, runsPastEnd, SongFolder, songTier, splitArtists} from '../lib/matching.js';
 import {summarizeSidecar} from '../lib/songIndex.js';
-import {artistSongs, backOfTheLine, builtRank, lineUp, placesIn, SongSet, worthAskingAgain, worthRebuilding, wouldAdd} from '../lib/songOrder.js';
+import {artistSongs, backOfTheLine, builtRank, lineUp, placesIn, SONGS_PER_ARTIST, SongSet, worthAskingAgain, worthRebuilding, wouldAdd} from '../lib/songOrder.js';
 
-export const SONGS_PER_ARTIST = 50;
 const RECHECK_EVERY_MS = 7 * 24 * 3600 * 1000;
 const RECHECKS_PER_RUN = 25;
 const ASK_KEPT_MS = 24 * 3600 * 1000;

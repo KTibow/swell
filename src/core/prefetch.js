@@ -14,7 +14,8 @@ import {SEARCH_PAGE} from './lyrics.js';
 import {blobOf, missedAgo} from './lyricsStore.js';
 import {alreadyPrepared} from './sidecar.js';
 import {catalogTracks, releaseKey} from '../lib/albumCatalog.js';
-import {acceptExact, artistsMatch, isSong, lyricPrint, normalize, rankFits, runsPastEnd, searchFor, songTier} from '../lib/matching.js';
+import {acceptExact, artistsMatch, isSong, lyricPrint, normalize, rankFits, runsPastEnd, searchFor, SongFolder, songTier} from '../lib/matching.js';
+import {artistSongs, SONGS_PER_ARTIST, worthCounting} from '../lib/songOrder.js';
 
 const SPACING_MS = 1500;
 const FAIL_PAUSE_MS = 15_000;
@@ -22,6 +23,9 @@ const MAX_FAIL_PAUSE_MS = 15 * 60 * 1000;
 const LOCK_PATIENCE_MS = 10_000;
 const LOCK_POLL_MS = 3000;
 const MAX_QUERIES_PER_ARTIST = 40;
+// Searched for beside the artist's name like albums are. The stores leave out the songs only some edition of an album has, and a search for the album itself
+// comes back full of the ones they do have.
+const EDITIONS = ['anniversary', 'bonus', 'edition'];
 const WALK_TTL_MS = 7 * 24 * 3600 * 1000;
 // A song lrclib didn't have gets asked about again after about this long. Someone may have added it.
 const MISS_TTL_MS = 30 * 24 * 3600 * 1000;
@@ -214,7 +218,8 @@ export class Prefetcher {
         const releases = Map.groupBy(tracks, t => t.album);
         const searchName = album => `${artist} ${album}`;
         // The catalog's own go first. One-song releases are quicker asked about by song.
-        const fresh = [...releases].filter(([album, list]) => list.length > 1 && normalize(album) && !st.albums.includes(normalize(album))).map(([album]) => album);
+        const several = [...releases].filter(([album, list]) => list.length > 1 && normalize(album)).map(([album]) => album);
+        const fresh = [...EDITIONS, ...several].filter(album => !st.albums.includes(normalize(album)));
         if (fresh.length) {
             if (st.done)
                 Object.assign(st, {asked: 0, done: false});
@@ -287,7 +292,24 @@ export class Prefetcher {
                 this.progress.found += fresh.length;
             }
         }
+        for (const song of await this._leftOut(st, c)) {
+            if (Date.now() - ((await this.store.asked(song, c))?.at ?? 0) < about(MISS_TTL_MS, song.title) || await alreadyPrepared(song.artist, song.title, song.duration, c))
+                continue;
+            await done(false);
+            await this._status(this.progress, c);
+            this.log(`${st.artist}: asking who else lists ${song.title}`);
+            const fresh = await this._keep(st, (await this.ask(song, c, patienceMs)).listed, c);
+            this.progress.found += fresh.length;
+        }
         await done(true);
+    }
+
+    // The originals only lrclib has that the limit leaves out as things stand. The searches above turn up a listing or two of each, and only asking about one
+    // shows how many there are, which is what gets it past the limit (artistSongs).
+    async _leftOut(st, c) {
+        const records = await this.songRecords(st.songs, new SongFolder(st.artist), c);
+        const best = [...new Map(records.map(r => [r.song, r])).values()].filter(r => !r.instrumental);
+        return artistSongs(st.artist, await knownReleases(st.artist, c), best, [], SONGS_PER_ARTIST).filter(s => s.why === 'over' && worthCounting(s));
     }
 
     // Asks lrclib about one song, and notes the answer. Goes past any miss it had. Returns {hit, listed}.
@@ -321,7 +343,8 @@ export class Prefetcher {
             if ((s.duration ?? 0) < 30)
                 continue;
             const rec = await this.store.readBlob(s.blob, c);
-            if (runsPastEnd(rec)) {
+            // Its words may have been saved by another listing, with another length.
+            if (rec && runsPastEnd({...rec, duration: s.duration})) {
                 onMisfit(s);
                 continue;
             }

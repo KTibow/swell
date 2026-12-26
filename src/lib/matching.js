@@ -256,6 +256,10 @@ export const songTitle = kept((title, artist) => {
     return {canon, version: kept.map(squash).sort().join('+'), tails: [...new Set(others)].filter(x => x && x !== canon)};
 });
 
+// Whether a title says anywhere after its name that it's another version. songTitle misses it in "You're On (feat. Kyan) - Oliver Remix" and after a long dash,
+// and what's on disk is filed under what it says, so this is only for telling songs apart that aren't known yet.
+export const namesVersion = title => VERSION.test(String(title ?? '').match(/(?:[(\[【「『–—]|\s-\s).*$/u)?.[0] ?? '');
+
 // Lyrics timed past the end of their own listing. Some players publish their position as the length, so lrclib holds one song at 19, 46
 // and 193 s, all with the same lyrics. None of those lengths is a real recording, and searching for one finds nothing.
 const LRC_TIME = /\[(\d+):(\d+(?:\.\d+)?)\]/g;

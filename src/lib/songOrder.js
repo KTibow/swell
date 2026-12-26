@@ -1,6 +1,6 @@
 // The order songs get prepared in. Nothing keeps this order: it's worked out again from what's on disk before each song. Pure JS: core/prepWork.js reads the disk.
 import {catalogTracks} from './albumCatalog.js';
-import {songAliases, songTier, tailKeys, tailProbes} from './matching.js';
+import {namesVersion, songAliases, songTier, tailKeys, tailProbes} from './matching.js';
 import {SAME_UPLOAD_TOLERANCE_S} from './sidecarFormat.js';
 
 const near = (a, b) => !a || !b || Math.abs(a - b) <= SAME_UPLOAD_TOLERANCE_S;
@@ -30,10 +30,19 @@ export class SongSet {
     }
 }
 
+// What an artist gets, counting every song a store lists: see artistSongs.
+export const SONGS_PER_ARTIST = 50;
+// A song no store has is real when this many of lrclib's listings give it the same length. A length or a credit someone made up is alone, or nearly.
+const AGREEING = 3;
+const agreedOn = song => song.names.length >= AGREEING;
+// Whether it's worth finding that out: an original of theirs with timed lyrics. Not a title that says it's another version, wherever it says so.
+export const worthCounting = song => song.tier === 0 && !song.unconfirmed && lyricRank(song.record) >= 2 && !namesVersion(song.title);
+
 // All of one artist's songs, likeliest to be played first, prepared or not: what's been done keeps its place, so the limit and the places below don't shift as
 // songs get done. Their own songs, then features, then other versions, and a remix never goes ahead of an original even if the original is only on lrclib. Within
 // those, the discography by popularity (Deezer's, and a track it doesn't have counts as this artist's middling one; with none at all, albums in order), then what
-// only lrclib or yt-dlp knows, best lyrics first. The limit is on the total, and only that second kind stops at it.
+// only lrclib or yt-dlp knows, best lyrics first. The limit is on the total, and only that second kind stops at it, except for the originals enough of lrclib's
+// listings agree on: a bonus track isn't worth less for the stores listing fifty remixes.
 // What isn't coming is last, with why: past the limit, and left, the listings that already say so. on says which release it goes under on the artist's tab, and
 // names has every listing it was folded from.
 export function artistSongs(artist, releases, records, uploads, limit, left = []) {
@@ -61,9 +70,10 @@ export function artistSongs(artist, releases, records, uploads, limit, left = []
     for (const u of uploads ?? [])
         place({artist: u.artist, title: u.title, duration: u.duration ?? 0, tier: songTier({title: u.title, artist: u.artist}, artist), ...(u.video ? {video: u.video} : {})});
     // Some client publishes a growing number as a song's length, so one song turns up at 46, 85, 119 s... (see lrclib issue 140). Three or more lengths
-    // of one name is that, not three cuts, and the first listing is the one from before it happened.
-    for (const cuts of extras.map(e => songs.named(e)).filter(all => all.length > 2)) {
-        const first = cuts.reduce((a, b) => ((b.record?.id ?? Infinity) < (a.record?.id ?? Infinity) ? b : a));
+    // of one name is that, not three cuts, and so is any other length than one enough listings agree on. It's the one most have, or in a tie the first
+    // listing's, from before it happened.
+    for (const cuts of extras.map(e => songs.named(e)).filter(all => all.length > 2 || (all.length > 1 && all.some(agreedOn)))) {
+        const first = cuts.reduce((a, b) => ((b.names.length - a.names.length || (a.record?.id ?? Infinity) - (b.record?.id ?? Infinity)) > 0 ? b : a));
         cuts.filter(e => e !== first && extras.includes(e)).forEach(e => {
             e.unconfirmed = true;
         });
@@ -72,12 +82,14 @@ export function artistSongs(artist, releases, records, uploads, limit, left = []
     extras.sort((a, b) => a.tier - b.tier || lyricRank(b.record) - lyricRank(a.record));
     const ranks = tracks.map(t => t.rank).filter(Boolean).sort((a, b) => a - b), middling = ranks[ranks.length >> 1] ?? 0;
     const popularity = new Map(tracks.map(t => [t, t.rank || middling])), popularityOf = s => popularity.get(s) ?? -1;
-    const line = [...tracks, ...extras.splice(0, Math.max(0, limit - tracks.length))].sort((a, b) => a.tier - b.tier || popularityOf(b) - popularityOf(a));
-    extras.forEach(e => {
+    const over = extras.filter((e, i) => i >= limit - tracks.length && !(worthCounting(e) && agreedOn(e)));
+    const line = [...tracks, ...extras.filter(e => !over.includes(e))].sort((a, b) => a.tier - b.tier || popularityOf(b) - popularityOf(a));
+    over.forEach(e => {
         e.why = 'over';
     });
+    const settled = extras.length;
     left.map(listing).forEach(place);
-    return [...line, ...extras];
+    return [...line, ...over, ...extras.slice(settled)];
 }
 
 // What preparing would add to a song that isn't yet: a background always, and word timing if there are lyrics nobody has timed by hand. asked: whether lrclib has

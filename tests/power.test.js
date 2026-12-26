@@ -197,8 +197,8 @@ async function search() {
     r = runner();
     r.resumeLyrics();
     await until(() => status().state === 'done', 20_000);
-    // Asked for once each: the artist, and the three albums. A stop between an answer and saving it asks that one again.
-    check('the next one carries on from the same place', calls() <= 6 && status().found === 3, `${calls()} requests, ${status().found} found`);
+    // Asked for once each: the artist, the three words for editions, and the three albums. A stop between an answer and saving it asks that one again.
+    check('the next one carries on from the same place', calls() <= 9 && status().found === 3, `${calls()} requests, ${status().found} found`);
     await until(() => r.lyricsProc === null);
     await r.resumeLyrics();
     check('a finished search isn\'t run again', r.lyricsProc === null);
